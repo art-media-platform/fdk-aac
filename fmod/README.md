@@ -3,8 +3,8 @@
 `ampaac` is an FMOD codec plugin that decodes AAC with the Fraunhofer FDK AAC decoder in this repository.
 It builds for macOS, iOS, Android, Windows and Linux and lets FMOD play AAC files and HTTP netstreams, which
 FMOD's built-in codecs do not (FMOD's platform AAC codecs on iOS and Android decode only files on disk). It
-decodes only: the encoder is never compiled. Run-time behavior is verified on macOS and Linux x86_64 with
-FMOD 2.03.14; the iOS, Android and Windows libraries are verified by `make check` only.
+decodes only: the encoder is never compiled. Run-time behavior is verified on macOS with FMOD 2.04.00 and on
+Linux x86_64 with FMOD 2.03.14; the iOS, Android and Windows libraries are verified by `make check` only.
 
 This directory is the art.media.platform (AMP) addition to the fork. No file of the FDK AAC Codec is
 modified (see [Changes to the FDK AAC Codec](#changes-to-the-fdk-aac-codec)).
@@ -138,9 +138,9 @@ iOS, where `libampaac.a` links into the app).
 ## Building
 
 **Prerequisite:** the FMOD Engine SDK's core headers (`api/core/inc`: `fmod.h`, `fmod_codec.h`, …). They
-come with the SDK under the FMOD EULA and are never committed here. The Makefile looks for the 2.03.14
-SDK unpacked at `~/Applications/fmodstudioapi20314mac`; `FMOD_API_INC=<dir>` points it elsewhere. Every leg
-builds against these headers: the plugin uses only FMOD's codec API.
+come with the SDK under the FMOD EULA and are never committed here. The Makefile looks for the 2.04.00
+SDK unpacked at `~/Applications/fmodstudioapi20400mac`; `FMOD_API_INC=<dir>` points it elsewhere. Every leg
+builds against these headers: the plugin uses only FMOD's codec API, whose header 2.04 left unchanged.
 
 ```sh
 make osx                                                 # one leg: osx | ios | android | windows | linux
@@ -167,7 +167,7 @@ unpacked outside the repository; the Makefile looks for them under `~/Applicatio
 
 | Toolchain | Download | SHA-256 |
 |---|---|---|
-| FMOD Engine 2.03.14 (build 164239) | `fmodstudioapi20314mac-installer.dmg` (fmod.com, account required; its `FMOD Programmers API` folder) | `75b7cf57861567b9e1a4a36034b6fbeb92a7c90da082574c6ca93777cfed46bb` |
+| FMOD Engine 2.04.00 (build 168298) | `fmodstudioapi20400mac-installer.dmg` (fmod.com, account required; its `FMOD Programmers API` folder) | `ba52257b9d5b1afff44c5aa60cc8c76172cace73ae550ce900977fe6f27ae549` |
 | llvm-mingw 20260922 (LLVM 23.1.2) | [`llvm-mingw-20260922-ucrt-macos-universal.tar.xz`](https://github.com/mstorsjo/llvm-mingw/releases/tag/20260922) | `52e5f5a7b131021d0c39a37a38fa380a1da7885cd04bd61afd0cd4ecfb8bc1f3` |
 | zig 0.16.0 | [`zig-aarch64-macos-0.16.0.tar.xz`](https://ziglang.org/download/0.16.0/zig-aarch64-macos-0.16.0.tar.xz) | `b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489` |
 

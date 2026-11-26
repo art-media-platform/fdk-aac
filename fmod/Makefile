@@ -39,7 +39,7 @@ unity-engine-path = $(shell python3 "$(UNITY_PROJ)/cmd/tools.py" --project-path 
 ANDROID_NDK       = $(unity-engine-path)/PlaybackEngines/AndroidPlayer/NDK
 
 # Pinned FMOD SDK and cross toolchains (release + SHA-256 in README.md), unpacked outside the repository.
-FMOD_API_INC    ?= $(HOME)/Applications/fmodstudioapi20314mac/api/core/inc
+FMOD_API_INC    ?= $(HOME)/Applications/fmodstudioapi20400mac/api/core/inc
 LLVM_MINGW_ROOT ?= $(HOME)/Applications/llvm-mingw-20260922-ucrt-macos-universal
 ZIG             ?= $(HOME)/Applications/zig-aarch64-macos-0.16.0/zig
 

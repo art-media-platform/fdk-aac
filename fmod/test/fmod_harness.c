@@ -34,7 +34,7 @@
 
 #include "fmod.h"
 
-#define FMOD_RUNTIME_VERSION 0x00020314u   /* the FMOD for Unity package AMP ships */
+#define FMOD_RUNTIME_VERSION 0x00020400u   /* the FMOD for Unity package AMP ships */
 
 #define FMOD_FUNCTIONS(X)                     \
     X(FMOD_System_Create)                     \
