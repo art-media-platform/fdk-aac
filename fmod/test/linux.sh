@@ -1,6 +1,6 @@
 #!/bin/bash
 # The Linux leg's runtime check: builds ampaac_test and fmod_harness with the leg's toolchain (zig), then runs
-# test/linux_check.py in an amd64 container (Debian bookworm, glibc 2.36) against FMOD's own Linux library.
+# test/harness_check.py in an amd64 container (Debian bookworm, glibc 2.36) against FMOD's own Linux library.
 #   test/linux.sh <libfmodstudio.so> [libampaac.so]
 # Needs ZIG and FMOD_API_INC in the environment (the Makefile passes both) and docker with amd64 emulation.
 set -euo pipefail
@@ -26,4 +26,4 @@ docker run --rm --platform linux/amd64 \
     -v "$FMOD_DIR/test":/test:ro \
     -v "$(abs "$FMOD_LIB")":/fmod/libfmodstudio.so:ro \
     -v "$(abs "$CODEC")":/codec/libampaac.so:ro \
-    "$IMAGE" python3 /test/linux_check.py /build /fmod/libfmodstudio.so /codec/libampaac.so /test/fixtures
+    "$IMAGE" python3 /test/harness_check.py /build /fmod/libfmodstudio.so /codec/libampaac.so /test/fixtures

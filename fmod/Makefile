@@ -5,6 +5,7 @@
 #   make osx | ios | android | windows | linux   build one platform
 #   make all                                     every platform
 #   make test                                    host tests (macOS, both slices under Rosetta); SAN=1 adds ASan + UBSan
+#   make harness                                 the shipped codec on the shipped macOS FMOD library (fmod_harness)
 #   make check                                   check every built library against its platform contract
 #   make linux-test                              Linux leg in an amd64 container with FMOD's own Linux library
 #   make fuzz                                    libFuzzer + ASan + UBSan in a Linux container (FUZZ_SECONDS)
@@ -15,6 +16,7 @@
 #   FMOD_API_INC=<FMOD Engine SDK>/api/core/inc  (fmod.h, fmod_codec.h; never committed here)
 #   BUILD_TYPE=Release|Debug   BUILD_ROOT=<dir>   UNITY_LIBS=<dir>   CMAKE=<cmake>   GENERATOR=<gen>
 #   LLVM_MINGW_ROOT=<llvm-mingw>   ZIG=<zig>   FMOD_LINUX_LIB=<libfmodstudio.so>   VERBOSE=1
+#   FMOD_MAC_LIB=<FMOD library>   HARNESS_CODEC=<libampaac.dylib>
 #   SPIKE=1 (callback traces to stderr)
 #
 # A build never writes into the Unity tree. `make install` does, temp + rename, so an editor holding the
@@ -34,6 +36,8 @@ UNITY_PROJ   ?= $(WORKSPACE)/amp.3D.unity
 UNITY_LIBS   ?= $(UNITY_PROJ)/Assets/art.media.platform/libs
 BUILD_ROOT   ?= $(FMOD_DIR)/build
 FMOD_LINUX_LIB ?= $(UNITY_PROJ)/Assets/Plugins/FMOD/platforms/linux/lib/x86_64/libfmodstudio.so
+FMOD_MAC_LIB   ?= $(UNITY_PROJ)/Assets/Plugins/FMOD/platforms/mac/lib/fmodstudio.bundle/Contents/MacOS/fmodstudio
+HARNESS_CODEC  ?= $(UNITY_LIBS)/OSX/libampaac.dylib
 
 unity-engine-path = $(shell python3 "$(UNITY_PROJ)/cmd/tools.py" --project-path "$(UNITY_PROJ)" --get-engine-path)
 ANDROID_NDK       = $(unity-engine-path)/PlaybackEngines/AndroidPlayer/NDK
@@ -52,6 +56,7 @@ GENERATOR    ?= Unix Makefiles
 JOBS         ?= $(shell sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 SPIKE        ?=
 SAN          ?=
+TEST_DIR      = $(BUILD_ROOT)/osx-test$(if $(SAN),-san)
 # Any UBSan report fails the run; fdk's fixed-point code left-shifts negative values by design (shift-base).
 SAN_BASE      = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 SAN_FLAGS     = $(SAN_BASE) -fsanitize=unsigned-integer-overflow   # ampaac's C: an unsigned wrap is a bug
@@ -87,7 +92,7 @@ define cmake-build
 	echo "ampaac: $(1) built -> $$(sed -n 2p "$(BUILD_DIR)/artifact.txt")"
 endef
 
-.PHONY: help all osx ios android windows windows-build linux linux-build test check linux-test fuzz install clean
+.PHONY: help all osx ios android windows windows-build linux linux-build test harness check linux-test fuzz install clean
 
 help:
 	@echo "ampaac — make targets"
@@ -96,6 +101,7 @@ help:
 	@echo "  BUILD_ROOT:    $(BUILD_ROOT)"
 	@echo "  make osx | ios | android | windows | linux | all"
 	@echo "  make test      host tests (SAN=1 for ASan + UBSan)"
+	@echo "  make harness   host tests, then the shipped codec on the shipped macOS FMOD library (FMOD_MAC_LIB, HARNESS_CODEC)"
 	@echo "  make check     check built libraries: arch, OS floor, deps, exports, hardening, revision stamp"
 	@echo "  make linux-test  Linux leg: host tests + FMOD's libfmodstudio.so in an amd64 container (docker)"
 	@echo "  make fuzz      libFuzzer + ASan + UBSan in a Linux container, FUZZ_SECONDS (default 1800)"
@@ -140,7 +146,6 @@ all: osx ios android windows linux
 
 test:
 	$(require-fmod)
-	$(eval TEST_DIR := $(BUILD_ROOT)/osx-test$(if $(SAN),-san))
 	mkdir -p "$(TEST_DIR)"
 	$(CMAKE) -S "$(FMOD_DIR)" -B "$(TEST_DIR)" -G "$(GENERATOR)"                          \
 		-DCMAKE_BUILD_TYPE=RelWithDebInfo -DAMPAAC_PLATFORM=OSX -DAMPAAC_TESTS=ON                    \
@@ -154,6 +159,11 @@ test:
 		echo "ampaac_test: x86_64 slice (Rosetta)"; \
 		arch -x86_64 "$(TEST_DIR)/ampaac_test" "$(FMOD_DIR)/test/fixtures"; \
 	fi
+
+# Step 6 of the FMOD update (amp.3D.unity.assets Assets/Plugins/FMOD/README.md): the macOS twin of linux-test's runtime check.
+harness: test
+	MAKEFLAGS= $(CMAKE) --build "$(TEST_DIR)" --target fmod_harness --parallel $(JOBS)
+	python3 "$(FMOD_DIR)/test/harness_check.py" "$(TEST_DIR)" "$(FMOD_MAC_LIB)" "$(HARNESS_CODEC)" "$(FMOD_DIR)/test/fixtures"
 
 linux-test: linux
 	$(require-fmod)

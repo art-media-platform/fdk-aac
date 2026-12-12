@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-linux_check — the Linux leg's runtime check; test/linux.sh runs it inside an amd64 container.
+harness_check — the runtime check of both legs: test/linux.sh runs it in an amd64 container, `make harness` on macOS.
 
-    linux_check.py <build-dir> <libfmodstudio.so> <libampaac.so> <fixtures-dir>
+    harness_check.py <build-dir> <libfmod> <libampaac> <fixtures-dir>
 
-1. ampaac_test (the host tests) on x86_64.
-2. fmod_harness with FMOD's own Linux library and ampaac registered at the client's priority: every fixture
-   opened as an HTTP netstream from serve_range.py and played to the end, one mid-stream seek per container,
-   and a WAV control that FMOD's built-in codec must still open.
+1. ampaac_test (the host tests) on the leg's machine.
+2. fmod_harness with an FMOD library (each leg passes FMOD for Unity's own) and ampaac registered at the client's
+   priority: every fixture opened as an HTTP netstream from serve_range.py and played to the end, one mid-stream
+   seek per container, a length re-query, and a WAV control that FMOD's built-in codec must still open.
 One line per check; exits 1 if any check fails.
 """
 import hashlib
@@ -18,6 +18,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import wave
@@ -157,6 +158,16 @@ def check_seek(report, args, name):
                  f"stopped after {stopped} s at {last} ms")
 
 
+def check_getlength(report, args, name):
+    fields, errors = harness(args, "getlength", name)
+    subject = f"{name} (getlength)"
+    if not opened(report, subject, fields, errors, TYPE_PLUGIN, 2):
+        return
+    lengths = [number(fields, f"length_{when}_ms") for when in ("open", "repeat", "after1s", "end")]
+    report.check(subject, "length", None not in lengths and len(set(lengths)) == 1,
+                 f"at open, again, after 1 s of play, at the end: {lengths} ms")
+
+
 def check_control(report, args, name):
     fields, errors = harness(args, "play", name)
     if not opened(report, name, fields, errors, TYPE_WAV, 2, ampaac=False):
@@ -173,8 +184,8 @@ def main():
     args.build, args.fmod, args.codec, fixtures = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
     report = Report()
 
-    print(f"linux_check: {platform.machine()} {os.confstr('CS_GNU_LIBC_VERSION')}; "
-          f"libampaac.so {sha256(args.codec)}; libfmodstudio.so {sha256(args.fmod)} (sha256/64)", flush=True)
+    print(f"harness_check: {platform.machine()} {platform.platform()}; "
+          f"codec {sha256(args.codec)}; FMOD {sha256(args.fmod)} (sha256/64)", flush=True)
 
     done = subprocess.run([str(args.build / "ampaac_test"), str(fixtures)], capture_output=True, text=True, timeout=300)
     summary = (done.stdout.strip().splitlines() or ["no output"])[-1]
@@ -182,12 +193,12 @@ def main():
     if done.returncode != 0:
         print(done.stdout + done.stderr)
 
-    media = Path("/tmp/media")
-    shutil.rmtree(media, ignore_errors=True)
+    scratch = tempfile.TemporaryDirectory(prefix="harness_check-")
+    media = Path(scratch.name) / "media"
     shutil.copytree(fixtures, media)
     write_control(media / "control_1k_48k.wav")
     server = subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve_range.py")), str(media), str(PORT),
-                               "/tmp/requests.jsonl"])
+                               str(Path(scratch.name) / "requests.jsonl")])
     try:
         for _ in range(100):
             try:
@@ -199,12 +210,14 @@ def main():
             check_play(report, args, name)
         check_seek(report, args, "adts_lc_44k_stereo.aac")
         check_seek(report, args, "m4a_he_48k_stereo.m4a")
+        check_getlength(report, args, "adts_lc_44k_stereo.aac")
         check_control(report, args, "control_1k_48k.wav")
     finally:
         server.terminate()
         server.wait()
+        scratch.cleanup()
 
-    print(f"linux_check: {report.checks} checks, {report.failed} failed")
+    print(f"harness_check: {report.checks} checks, {report.failed} failed")
     sys.exit(1 if report.failed else 0)
 
 

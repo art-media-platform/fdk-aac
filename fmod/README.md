@@ -184,8 +184,13 @@ Windows DLL), exports, stack protection, embedded paths, and a revision stamp eq
   reads; gapless alignment against chirp fixtures; unknown size, truncation and corruption; read faults and
   their retry; damage and the stream-ending limits; rate changes; far seeks; peak stack depth. A watchdog
   fails a run that passes 600 s.
+- `make harness` — the host tests, then the shipped `libampaac.dylib` on the shipped FMOD for Unity macOS
+  library through `test/fmod_harness.c` (`HARNESS_CODEC` and `FMOD_MAC_LIB` override them): the runtime
+  check `make linux-test` runs (`test/harness_check.py`), which is step 6 of the FMOD update
+  (`amp.3D.unity.assets/Assets/Plugins/FMOD/README.md`).
 - `make linux-test` — the host tests on x86_64 Linux, then FMOD's own Linux library playing every fixture
-  as an HTTP netstream (`test/serve_range.py`), with seeks and a WAV control, in an amd64 container.
+  as an HTTP netstream (`test/serve_range.py`), with seeks, a length re-query and a WAV control, in an amd64
+  container (`test/harness_check.py`).
 - `make fuzz` (`test/fuzz.sh`, `FUZZ_SECONDS`) — libFuzzer + ASan + UBSan in a Linux container, seeded with
   the fixtures and two longer streams. Inputs grow up to 512 KiB at once (`-max_len`, `-len_control=0`), and
   the fuzz build lowers the ADTS resync limit to 32 KiB so they reach it; four leading control bytes steer
