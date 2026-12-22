@@ -159,7 +159,6 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
         return rd->fault != FMOD_OK ? ampaac_probe_fault(rd->fault) : FMOD_ERR_FORMAT;
     }
 
-    /* Bytes per raw block over the head window seed the length estimate until the index outgrows it. */
     at = (unsigned int)found;
     ampaac_adts_parse(head + at, avail - at, &aac->adtsFirst);
     aac->probeBlocks = (unsigned short)aac->adtsFirst.rawBlocks;
@@ -326,13 +325,13 @@ void ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode) {
     }
 }
 
-/* Mean bytes per pcmPerFrame samples over the exactly walked region once it spans 64 such frames, else the head window's. */
+/* Mean bytes per pcmPerFrame samples over the longer of the probe and the indexed prefix. */
 static unsigned int mean_frame_bytes(const ampaac_codec* aac) {
     const ampaac_index_entry* last = last_anchor(aac);
     unsigned int              bytes = last->offset - aac->dataStart;
     unsigned int              pcm = last->pcm;
 
-    if (pcm < 64u * aac->pcmPerFrame) {
+    if (pcm == 0 || bytes < aac->probeBytes) {
         bytes = aac->probeBytes;
         pcm   = aac->probeBlocks * (unsigned int)aac->openFrameSize;
     }

@@ -1247,23 +1247,30 @@ static void test_profile_change(void) {
     static const unsigned char silent48[] = { 0xFF, 0xF9, 0x4C, 0xA0, 0x01, 0xA0, 0x00, 0x21, 0x00, 0x03, 0x40, 0x68, 0x1C };
     blob           lc = load("adts_lc_44k_stereo.aac");
     blob           he = load("adts_he_48k_stereo.aac");
-    blob           cases[2];
-    unsigned int   i;
+    /* silent frames ahead of two HE copies, and the tag at open once the walk stops at the change (0: case 0) */
+    static const unsigned int silent[3] = { 0, 89, 64 };
+    static const unsigned int openMs[3] = { 0, 7722, 6464 };
+    static const char* const  names[3] = { "LC 44.1 kHz + HE 48 kHz", "89 LC 48 kHz + HE 48 kHz", "64 LC 48 kHz + HE 48 kHz" };
+    blob                      cases[3];
+    unsigned int              i;
+    unsigned int              n;
 
     printf("profile change\n");
     cases[0].size = lc.size + he.size;
     cases[0].data = (unsigned char*)malloc(cases[0].size);
     memcpy(cases[0].data, lc.data, lc.size);
     memcpy(cases[0].data + lc.size, he.data, he.size);
-    cases[1].size = 89 * sizeof(silent48) + 2 * he.size;
-    cases[1].data = (unsigned char*)malloc(cases[1].size);
-    for (i = 0; i < 89; i++) {
-        memcpy(cases[1].data + i * sizeof(silent48), silent48, sizeof(silent48));
+    for (i = 1; i < 3; i++) {
+        cases[i].size = silent[i] * sizeof(silent48) + 2 * he.size;
+        cases[i].data = (unsigned char*)malloc(cases[i].size);
+        for (n = 0; n < silent[i]; n++) {
+            memcpy(cases[i].data + n * sizeof(silent48), silent48, sizeof(silent48));
+        }
+        memcpy(cases[i].data + silent[i] * sizeof(silent48), he.data, he.size);
+        memcpy(cases[i].data + silent[i] * sizeof(silent48) + he.size, he.data, he.size);
     }
-    memcpy(cases[1].data + 89 * sizeof(silent48), he.data, he.size);
-    memcpy(cases[1].data + 89 * sizeof(silent48) + he.size, he.data, he.size);
-    for (i = 0; i < 2; i++) {
-        const char* what = i ? "LC 48 kHz + HE 48 kHz" : "LC 44.1 kHz + HE 48 kHz";
+    for (i = 0; i < 3; i++) {
+        const char*  what = names[i];
         fake_file    file;
         decoded      pass;
         FMOD_RESULT  res;
@@ -1272,6 +1279,7 @@ static void test_profile_change(void) {
         fake_file_init(&file, cases[i].data, cases[i].size);
         res = open_file(&file, 0);
         if (res == FMOD_OK) {
+            CHECK(i == 0 || file.lengthTagMs == openMs[i], "%s at open: %u ms, want %u", what, file.lengthTagMs, openMs[i]);
             res = read_all(&file, 4096, &pass);
             free(pass.pcm);
             CHECK(res == FMOD_OK && strcmp(file.profiles, "AAC-LC>HE-AAC") == 0, "%s: %d, profile tags %s", what, res,

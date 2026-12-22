@@ -39,9 +39,9 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   `AMP_AAC_LENGTH_MS` (`FMOD_TAGTYPE_USER`, 32-bit integer). An ADTS open walks the frame headers of the stream's
   first 128 KiB (the bytes FMOD buffers before READY at a 128 KiB stream buffer). Its 100 ms budget is checked
   every 16 frames, between reads that can each wait up to FMOD's network timeout on a still-arriving stream, and a
-  transport fault in the walk ends the open. A stream that ends inside them tags their count, unless its sampling
-  rate or profile changes on the way (the walk stops there); a longer one tags a running estimate from the mean
-  frame size of the frames known so far. A 90 s VBR speech file with a quiet opening estimates 97 s at open (the
+  transport fault in the walk ends the open. If the walk reaches the end, the tag reports the walked sample count in
+  ms. Otherwise the estimate uses mean bytes per PCM sample. A change of header rate or profile stops the walk.
+  A 90 s VBR speech file with a quiet opening estimates 97 s at open (the
   first 8 KB alone gave 126 s). A decode from the start to the end tags the decoded total; an end reached after
   an estimated seek replaces only an estimate. A stream without a size gets no walk and no estimate. The walk
   needs a server with Range support: it reads past what FMOD can rewind without one, and the rewind that follows
@@ -52,7 +52,7 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
 - **Seeking:** M4A seeks are sample-exact: decoding restarts 8 access units ahead of the target (xHE-AAC: from
   the sync sample at or before that point) and drops the pre-roll output. An ADTS seek to within 256 KiB of
   the nearest known frame walks frame headers forward, for up to 100 ms and at most 256 KiB, and lands exactly
-  wherever the walk reaches. A farther target, or one past the budget, is estimated from the mean frame size
+  wherever the walk reaches. A farther target, or one past the budget, is estimated from the same mean
   (close for CBR, approximate for VBR), so a netstream's first request after the seek is for the target's
   bytes: a walk's read on a still-arriving stream would wait for them, and its budget cannot cut a read short.
   `FMOD_ACCURATETIME` indexes the stream as far as that walk reaches, and seeks inside it land exactly.

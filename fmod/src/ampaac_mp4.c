@@ -583,13 +583,12 @@ FMOD_RESULT ampaac_mp4_next(ampaac_codec* aac, unsigned int* auLen) {
    from immediate-playout frames, so there it starts at the sync sample (stss) at or before that point;
    for other object types every access unit decodes after the pre-roll, and stss is ignored. */
 FMOD_RESULT ampaac_mp4_seek(ampaac_codec* aac, unsigned int targetPcm) {
-    ampaac_mp4*        mp4 = &aac->mp4;
-    unsigned int       au = aac->frameSize ? targetPcm / (unsigned int)aac->frameSize : 0;
-    unsigned int       start;
-    unsigned long long pcm;
+    ampaac_mp4*  mp4 = &aac->mp4;
+    unsigned int au = targetPcm / (unsigned int)aac->frameSize;
+    unsigned int start;
 
     if (au >= mp4->samples) {
-        au = mp4->samples ? mp4->samples - 1 : 0;
+        au = mp4->samples - 1;
     }
     start = au > AMPAAC_PREROLL_AUS ? au - AMPAAC_PREROLL_AUS : 0;
     if (mp4->usac && mp4->sync) {
@@ -606,9 +605,8 @@ FMOD_RESULT ampaac_mp4_seek(ampaac_codec* aac, unsigned int targetPcm) {
         }
         start = lo > 0 ? be32(mp4->sync + (lo - 1) * 4) - 1 : 0;
     }
-    pcm             = (unsigned long long)start * (unsigned int)aac->frameSize;
     mp4->next       = start;
-    aac->decodedPcm = pcm < AMPAAC_UNKNOWN ? (unsigned int)pcm : AMPAAC_UNKNOWN - 1;
+    aac->decodedPcm = start * (unsigned int)aac->frameSize;
     aac->exact      = 1;
     return FMOD_OK;
 }
