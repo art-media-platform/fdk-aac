@@ -220,7 +220,7 @@ static const char* profile_name(const CStreamInfo* info) {
     return "AAC-LC";
 }
 
-/* Sends AMPAAC_PROFILE_TAG when the profile changed (implicit SBR can surface after open). */
+/* Sends AMPAAC_PROFILE_TAG when the profile changed (implicit SBR or PS can surface after open, at any rate). */
 static void publish_profile(FMOD_CODEC_STATE* state, ampaac_codec* aac, const char* profile) {
     if (profile == aac->publishedProfile) {
         return;
@@ -405,7 +405,9 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                     float rate = (float)info->sampleRate;
                     FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_FMOD, (char*)"Sample Rate Change", &rate, sizeof(rate),
                                         FMOD_TAGDATATYPE_FLOAT, 1);
-                    publish_profile(state, aac, profile_name(info));
+                }
+                if (aac->container == AMPAAC_ADTS && !aac->exhausted) {
+                    ampaac_adts_retime(aac, info);
                 }
                 aac->sampleRate = info->sampleRate;
                 aac->frameSize  = info->frameSize;
@@ -413,6 +415,10 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
         }
         if (!concealed) {
             aac->concealRun = 0;
+            if (aac->started && !aac->exhausted) {
+                /* A clean start's first frame can show SBR without PS (measured on the HE-AACv2 fixtures). */
+                publish_profile(state, aac, profile_name(info));
+            }
         } else if (++aac->concealRun > conceal_limit(aac)) {
             WARN(state, "%u frames concealed in a row; ending the stream", aac->concealRun);
             aac->exhausted = 1;

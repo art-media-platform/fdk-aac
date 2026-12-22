@@ -138,6 +138,7 @@ typedef struct ampaac_codec {
     unsigned int          framesSincePublish;
     unsigned long long    payloadBytes;  /* access-unit bytes behind AMPAAC_BITRATE_TAG */
     unsigned long long    payloadUs;     /* their duration */
+    unsigned int          fedBlocks;     /* ADTS: raw blocks of the frame last fed and timed, 0 once retimed */
     unsigned int          publishedBps;  /* last AMPAAC_BITRATE_TAG value sent, 0 if none */
     const char*           publishedProfile;   /* last AMPAAC_PROFILE_TAG value sent, NULL if none */
     unsigned int          discard;       /* PCM frames still to drop (seek pre-roll and in-frame offset) */
@@ -182,6 +183,8 @@ void        ampaac_adts_reset_index(ampaac_codec* aac);
 void        ampaac_adts_estimate_length(ampaac_codec* aac);
 void        ampaac_adts_walk_to_end(ampaac_codec* aac);
 void        ampaac_adts_walk_open(ampaac_codec* aac);
+/* The frame last fed was timed at the format standing then; its decode showed `info`'s: retimes it. */
+void        ampaac_adts_retime(ampaac_codec* aac, const CStreamInfo* info);
 
 FMOD_RESULT ampaac_mp4_open(ampaac_codec* aac);
 void        ampaac_mp4_set_trim(ampaac_codec* aac);

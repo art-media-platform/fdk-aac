@@ -7,7 +7,8 @@ harness_check — the runtime check of both legs: test/linux.sh runs it in an am
 1. ampaac_test (the host tests) on the leg's machine.
 2. fmod_harness with an FMOD library (each leg passes FMOD for Unity's own) and ampaac registered at the client's
    priority: every fixture opened as an HTTP netstream from serve_range.py and played to the end, one mid-stream
-   seek per container, a length re-query, and a WAV control that FMOD's built-in codec must still open.
+   seek per container, a length re-query, two ADTS streams that change profile (one replayed from the start after the
+   change), and a WAV control that FMOD's built-in codec must still open.
 One line per check; exits 1 if any check fails.
 """
 import hashlib
@@ -39,7 +40,10 @@ ADTS_TAIL_MS = 200         # ADTS carries no gapless data: encoder priming + las
 END_SLACK_MS = 150         # last polled position vs. the end (5 ms polls, 1024-sample mixer blocks)
 SEEK_TO_MS = 2000          # fmod_harness seeks 1 s into playback
 ADTS_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
-BITRATE_TOLERANCE = {".m4a": 0.001, ".aac": 0.005}   # MP4: exact at open; ADTS: the running mean at the end
+BITRATE_TOLERANCE = {".m4a": 0.001, ".aac": 0.0005}  # MP4: exact at open; ADTS: the running mean at the end
+# adts_lc_44k_silence.aac's frame with sampling frequency index 3 (48 kHz)
+SILENT_48K = bytes.fromhex("fff94ca001a00021000340681c")
+RESTART_AT_S = 4.0         # past the same-rate sequence's change at 1.9 s
 
 
 class Report:
@@ -71,12 +75,12 @@ def write_control(path):
         out.writeframes(bytes(frames))
 
 
-def harness(args, scenario, name, seek_ms=None):
+def harness(args, scenario, name, seek_ms=None, env=None):
     cmd = [str(args.build / "fmod_harness"), args.fmod, args.codec, scenario, f"http://127.0.0.1:{PORT}/{name}"]
     if seek_ms is not None:
         cmd.append(str(seek_ms))
     done = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
-                          env=dict(os.environ, AMPAAC_PRIORITY=PRIORITY))
+                          env=dict(os.environ, AMPAAC_PRIORITY=PRIORITY, **(env or {})))
     fields, errors = {}, []
     for line in done.stdout.splitlines():
         if line.startswith("error="):
@@ -121,10 +125,12 @@ def payload(path):
     if path.suffix == ".aac":
         at, size, seconds = 0, 0, 0.0
         while at + 7 <= len(data) and data[at] == 0xFF and data[at + 1] & 0xF0 == 0xF0:
-            header = 7 if data[at + 1] & 1 else 9
+            blocks = (data[at + 6] & 3) + 1
+            # protected: a header CRC and, with N > 1 blocks, N - 1 block positions and N block CRCs
+            header = 7 if data[at + 1] & 1 else 9 + (4 * blocks - 2 if blocks > 1 else 0)
             length = ((data[at + 3] & 3) << 11) | (data[at + 4] << 3) | (data[at + 5] >> 5)
             size += length - header
-            seconds += 1024 * ((data[at + 6] & 3) + 1) / ADTS_RATES[(data[at + 2] >> 2) & 0xF]
+            seconds += 1024 * blocks / ADTS_RATES[(data[at + 2] >> 2) & 0xF]
             at += length
         return size, seconds
 
@@ -161,19 +167,21 @@ def expected_profile(name):
     return "HE-AAC" if "_he_" in name else "AAC-LC"
 
 
-def check_tags(report, name, path, fields):
+def check_tags(report, name, path, fields, want=None):
     profiles = [fields.get(f"profile_{when}") for when in ("open", "end")]
-    want = expected_profile(name)
-    report.check(name, "profile", profiles == [want, want], f"AMPAAC_PROFILE at open, at the end: {profiles} (want {want})")
+    want = want or [expected_profile(name)] * 2
+    report.check(name, "profile", profiles == want, f"AMPAAC_PROFILE at open, at the end: {profiles} (want {want})")
     size, seconds = payload(path)
     want_bps = size * 8 / seconds
-    at_open, at_end = number(fields, "bitrate_open_bps"), number(fields, "bitrate_end_bps")
+    at_open, at_end = fields.get("bitrate_open_bps"), number(fields, "bitrate_end_bps")
     tolerance = BITRATE_TOLERANCE[path.suffix]
     ok = at_end is not None and abs(at_end - want_bps) <= want_bps * tolerance
     if path.suffix == ".m4a":
-        ok = ok and at_open == at_end
+        ok = ok and at_open == str(at_end)
+    else:
+        ok = ok and at_open == "-"   # these short streams reach no publication before the end
     report.check(name, "bitrate", ok, f"AMPAAC_BITRATE_BPS at open {at_open}, at the end {at_end}; payload {size} B over "
-                 f"{seconds * 1000:.1f} ms = {want_bps:.0f} bps (within {tolerance:.1%})")
+                 f"{seconds * 1000:.1f} ms = {want_bps:.0f} bps (within {tolerance:.2%})")
 
 
 def expected(name):
@@ -233,6 +241,37 @@ def check_getlength(report, args, name):
                  f"at open, again, after 1 s of play, at the end: {lengths} ms")
 
 
+def write_sequences(media):
+    """ADTS streams that change profile: LC at 44.1 kHz then HE at 48 kHz, and LC at 48 kHz then HE at 48 kHz (a 24 kHz
+    core); the second is the same output rate, so only the profile and the frame size change."""
+    he = (media / "adts_he_48k_stereo.aac").read_bytes()
+    sequences = {"seq_lc44_he48.aac": (media / "adts_lc_44k_stereo.aac").read_bytes() + he,
+                 "seq_lc48_he48.aac": SILENT_48K * 89 + he * 2}
+    for name, data in sequences.items():
+        (media / name).write_bytes(data)
+    return sorted(sequences)
+
+
+def check_sequence(report, args, name):
+    fields, errors = harness(args, "play", name)
+    if not opened(report, name, fields, errors, TYPE_PLUGIN, 2):
+        return
+    check_tags(report, name, args.media / name, fields, ["AAC-LC", "HE-AAC"])   # the end's bitrate covers every frame
+
+
+def check_restart(report, args, name):
+    fields, errors = harness(args, "seek", name, 0, env={"AMPAAC_SEEK_AT": str(RESTART_AT_S)})
+    subject = f"{name} (restart)"
+    if not opened(report, subject, fields, errors, TYPE_PLUGIN, 2):
+        return
+    seconds = payload(args.media / name)[1]
+    stopped = number(fields, "stopped_after_s", float)
+    ok = fields.get("profile_end") == "HE-AAC" and number(fields, "bitrate_end_bps") and stopped is not None and \
+        abs(stopped - RESTART_AT_S - seconds) <= 0.3 + ADTS_TAIL_MS / 1000
+    report.check(subject, "profile", ok, f"seek to 0 at {fields.get('seek_at_s')} s; at the end AMPAAC_PROFILE "
+                 f"{fields.get('profile_end')}, AMPAAC_BITRATE_BPS {fields.get('bitrate_end_bps')}; stopped after {stopped} s")
+
+
 def check_control(report, args, name):
     fields, errors = harness(args, "play", name)
     if not opened(report, name, fields, errors, TYPE_WAV, 2, ampaac=False):
@@ -276,6 +315,10 @@ def main():
         check_seek(report, args, "adts_lc_44k_stereo.aac")
         check_seek(report, args, "m4a_he_48k_stereo.m4a")
         check_getlength(report, args, "adts_lc_44k_stereo.aac")
+        sequences = write_sequences(media)
+        for name in sequences:
+            check_sequence(report, args, name)
+        check_restart(report, args, "seq_lc48_he48.aac")
         check_control(report, args, "control_1k_48k.wav")
     finally:
         server.terminate()

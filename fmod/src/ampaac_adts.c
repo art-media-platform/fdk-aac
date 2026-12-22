@@ -206,6 +206,30 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     return ampaac_reader_seek(rd, aac->dataStart);
 }
 
+/* A frame's raw data blocks: less the header with its CRC and, protected with N > 1 blocks, the N - 1 block
+   positions and N block CRCs (libMpegTPDec tpdec_adts.cpp adtsRead_DecodeHeader). */
+static unsigned int payload_bytes(const ampaac_adts_header* hdr) {
+    unsigned int overhead = hdr->headerLength;
+
+    if (hdr->headerLength == 9 && hdr->rawBlocks > 1) {
+        overhead += 4 * hdr->rawBlocks - 2;
+    }
+    return hdr->frameLength > overhead ? hdr->frameLength - overhead : 0;
+}
+
+static unsigned long long frame_us(unsigned int blocks, int frameSize, int sampleRate) {
+    return (unsigned long long)blocks * (unsigned int)frameSize * 1000000u / (unsigned int)sampleRate;
+}
+
+void ampaac_adts_retime(ampaac_codec* aac, const CStreamInfo* info) {
+    if (aac->fedBlocks == 0) {
+        return;
+    }
+    aac->payloadUs = aac->payloadUs - frame_us(aac->fedBlocks, aac->frameSize, aac->sampleRate)
+                   + frame_us(aac->fedBlocks, info->frameSize, info->sampleRate);
+    aac->fedBlocks = 0;
+}
+
 FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
     ampaac_reader* rd = &aac->reader;
 
@@ -235,8 +259,9 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
                     *auLen = hdr.frameLength;
                     aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;
                     if (aac->sampleRate > 0) {
-                        aac->payloadBytes += hdr.frameLength - hdr.headerLength;
-                        aac->payloadUs    += (unsigned long long)aac->pcmPerFrame * 1000000u / (unsigned int)aac->sampleRate;
+                        aac->payloadBytes += payload_bytes(&hdr);
+                        aac->payloadUs    += frame_us(hdr.rawBlocks, aac->frameSize, aac->sampleRate);
+                        aac->fedBlocks     = hdr.rawBlocks;
                     }
                     if (aac->exact) {
                         if (aac->framesSinceIndex == 0) {

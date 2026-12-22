@@ -26,6 +26,7 @@ typedef struct fake_file {
     float                      lastSampleRate;
     int                        lengthTags;       /* AMPAAC_LENGTH_TAG count and last value (ms) */
     unsigned int               lengthTagMs;
+    char                       profiles[128];    /* AMPAAC_PROFILE_TAG values in order, '>' between */
 } fake_file;
 
 void fake_file_init(fake_file* file, const unsigned char* data, unsigned int size);

@@ -4,7 +4,7 @@
  *
  *   fmod_harness <libfmod> <libampaac|-> <scenario> <url> [seek-ms]
  *     play       open, report format and length, play to the end
- *     seek       play 1 s, Channel::setPosition(seek-ms), play to the end
+ *     seek       play 1 s (AMPAAC_SEEK_AT), Channel::setPosition(seek-ms), play to the end
  *     getlength  open, Sound::getLength five times, play 1 s, again
  *     open       open to READY (or ERROR) and report the time taken
  *     teardown   release the System while the open waits for body bytes (the server holds the body), then
@@ -22,6 +22,7 @@
  *   AMPAAC_PLAY_TIMEOUT=<seconds>       give up on a channel that has not stopped (default 600)
  *   AMPAAC_NET_TIMEOUT=<ms>             FMOD's network timeout (default 10000; the AMP client uses 73000)
  *   AMPAAC_OPEN_WAIT=<seconds>          give up on an open that is neither READY nor ERROR (default 20)
+ *   AMPAAC_SEEK_AT=<seconds>            when seek and seekdown seek (default 1.0)
  *
  * FMOD's headers come from FMOD_API_INC at build time; FMOD's library is loaded at run time.
  */
@@ -128,32 +129,38 @@ static void report_length(FMOD_SOUND* sound, const char* when) {
     printf("length_%s_pcm=%u length_%s_ms=%u tag_%s_ms=%u\n", when, pcm, when, ms, when, tagMs);
 }
 
-/* The codec's profile and payload bitrate tags ("-" and 0 when absent). */
+/* The codec's profile and payload bitrate tags ("-" when absent). */
 static void report_format_tags(FMOD_SOUND* sound, const char* when) {
     char         profile[32] = "-";
-    unsigned int bps = 0;
+    char         bps[16] = "-";
+    unsigned int value;
     FMOD_TAG     tag;
-    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_PROFILE", 0, &tag) == FMOD_OK && tag.datatype == FMOD_TAGDATATYPE_STRING
+    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_PROFILE", 0, &tag) == FMOD_OK
+        && tag.type == FMOD_TAGTYPE_USER && tag.datatype == FMOD_TAGDATATYPE_STRING
         && tag.datalen > 0 && tag.datalen <= sizeof(profile)) {
         memcpy(profile, tag.data, tag.datalen);
         profile[tag.datalen - 1] = 0;
     }
-    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_BITRATE_BPS", 0, &tag) == FMOD_OK && tag.datalen == sizeof(bps)) {
-        memcpy(&bps, tag.data, sizeof(bps));
+    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_BITRATE_BPS", 0, &tag) == FMOD_OK
+        && tag.type == FMOD_TAGTYPE_USER && tag.datatype == FMOD_TAGDATATYPE_INT && tag.datalen == sizeof(value)) {
+        memcpy(&value, tag.data, sizeof(value));
+        snprintf(bps, sizeof(bps), "%u", value);
     }
-    printf("profile_%s=%s bitrate_%s_bps=%u\n", when, profile, when, bps);
+    printf("profile_%s=%s bitrate_%s_bps=%s\n", when, profile, when, bps);
 }
 
 /* Plays until the channel stops (FmodPlayer: READY and the channel stopped = end of track), logging each
-   change of the sound's open state, starving flag, and getOpenState result. `action` is "seek" (at 1.0 s),
+   change of the sound's open state, starving flag, and getOpenState result. `action` is "seek" (at AMPAAC_SEEK_AT),
    "pause" (at 2.0 s, for ms), "seekdown" (seek at 1.0 s, then release the System), or NULL. Returns 1 when
    the System was released here. */
 static int play_to_end(FMOD_SYSTEM* system, FMOD_SOUND* sound, FMOD_CHANNEL* channel, const char* action,
                        unsigned int ms) {
     const char*    limit = getenv("AMPAAC_PLAY_TIMEOUT");
     const char*    wait = getenv("AMPAAC_SEEKDOWN_WAIT");
+    const char*    seekAtEnv = getenv("AMPAAC_SEEK_AT");
     double         playTimeout = limit ? atof(limit) : 600;
     double         seekdownWait = wait ? atof(wait) : 1.5;
+    double         seekAt = seekAtEnv ? atof(seekAtEnv) : 1.0;
     double         start = now();
     double         seekedAt = 0;
     unsigned int   lastPos = 0;
@@ -188,7 +195,7 @@ static int play_to_end(FMOD_SYSTEM* system, FMOD_SOUND* sound, FMOD_CHANNEL* cha
         if (p_FMOD_Channel_GetPosition(channel, &pos, FMOD_TIMEUNIT_MS) == FMOD_OK) {
             lastPos = pos;
         }
-        if (isSeek && !seeked && now() - start >= 1.0) {
+        if (isSeek && !seeked && now() - start >= seekAt) {
             seeked = 1;
             seekedAt = now();
             check(p_FMOD_Channel_SetPosition(channel, ms, FMOD_TIMEUNIT_MS), "setPosition");
