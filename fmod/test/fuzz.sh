@@ -40,14 +40,14 @@ SAN='-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -g -O2'
 SAN_C=\"\$SAN -fsanitize=unsigned-integer-overflow\"
 SAN_CXX=\"\$SAN -fno-sanitize=shift-base\"
 INC='-I/src/fmod/src -I/src/fmod/test -I/fmod-inc -I/src/cpp/libAACdec/include -I/src/cpp/libSYS/include'
-FDK_INC=\$(for m in libAACdec libArithCoding libDRCdec libFDK libMpegTPDec libPCMutils libSACdec libSBRdec libSYS; do printf -- '-I/src/cpp/%s/include ' \$m; done)
-for f in /src/cpp/libAACdec/src/*.cpp /src/cpp/libArithCoding/src/*.cpp /src/cpp/libDRCdec/src/*.cpp /src/cpp/libFDK/src/*.cpp \
-         /src/cpp/libMpegTPDec/src/*.cpp /src/cpp/libPCMutils/src/*.cpp /src/cpp/libSACdec/src/*.cpp /src/cpp/libSBRdec/src/*.cpp /src/cpp/libSYS/src/*.cpp; do
+FDK_MODULES='libAACdec libArithCoding libDRCdec libFDK libMpegTPDec libPCMutils libSACdec libSBRdec libSYS'
+FDK_INC=\$(printf -- '-I/src/cpp/%s/include ' \$FDK_MODULES)
+for f in \$(printf '/src/cpp/%s/src/*.cpp ' \$FDK_MODULES); do
     clang++ \$SAN_CXX -fno-exceptions -fno-rtti -w \$FDK_INC -c \"\$f\" -o \"\$(basename \"\$f\" .cpp).o\" &
     while [ \$(jobs -r | wc -l) -ge \$(nproc) ]; do sleep 0.1; done
 done
 wait
-for f in /src/fmod/src/ampaac_codec.c /src/fmod/src/ampaac_io.c /src/fmod/src/ampaac_adts.c /src/fmod/src/ampaac_mp4.c /src/fmod/test/fake_fmod.c /src/fmod/test/ampaac_fuzz.c; do
+for f in /src/fmod/src/ampaac_{codec,io,adts,mp4}.c /src/fmod/test/{fake_fmod,ampaac_fuzz}.c; do
     clang \$SAN_C -DAMPAAC_RESYNC_LIMIT=32768u -std=c11 \$INC -c \"\$f\" -o \"\$(basename \"\$f\" .c).o\"
 done
 clang++ \$SAN *.o -o ampaac_fuzz

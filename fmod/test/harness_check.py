@@ -260,7 +260,7 @@ def check_sequence(report, args, name):
         return
     check_tags(report, name, args.media / name, fields, ["AAC-LC", "HE-AAC"])   # the end's bitrate covers every frame
     initial, final = number(fields, "tag_open_ms"), number(fields, "tag_end_ms")
-    ok = initial and final and 4 * abs(initial - final) < final
+    ok = initial and final == (6455 if name == "seq_lc44_he48.aac" else 8128) and 4 * abs(initial - final) < final
     report.check(name, "length", ok, f"AMP_AAC_LENGTH_MS at open {initial}, at end {final}")
 
 
