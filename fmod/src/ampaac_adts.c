@@ -120,19 +120,18 @@ static FMOD_RESULT resync(ampaac_codec* aac, unsigned int from) {
     for (;;) {
         const unsigned char* window;
         unsigned int         avail = ampaac_reader_peek(rd, AMPAAC_READ_BUF, &window);
-        int                  endIsEOF = rd->atEnd && rd->fault == FMOD_OK;
         long                 found;
 
         if (avail < ADTS_MIN_HEADER + from) {
             return rd->fault != FMOD_OK ? rd->fault : FMOD_ERR_FILE_EOF;
         }
-        found = find_sync(window + from, avail - from, endIsEOF);
+        found = find_sync(window + from, avail - from, rd->atEnd);
         if (found >= 0) {
             ampaac_reader_skip(rd, (unsigned int)found + from);
             return FMOD_OK;
         }
         from = 1;
-        if (endIsEOF || rd->fault != FMOD_OK) {
+        if (rd->atEnd || rd->fault != FMOD_OK) {
             ampaac_reader_skip(rd, avail);
             return rd->fault != FMOD_OK ? rd->fault : FMOD_ERR_FILE_EOF;
         }
@@ -150,8 +149,7 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     ampaac_reader*       rd = &aac->reader;
     const unsigned char* head;
     unsigned int         avail = ampaac_reader_peek(rd, AMPAAC_READ_BUF, &head);
-    int                  endIsEOF = rd->atEnd && rd->fault == FMOD_OK;
-    long                 found = find_sync(head, avail, endIsEOF);
+    long                 found = find_sync(head, avail, rd->atEnd);
     unsigned int         at;
     ampaac_adts_header   hdr;
 
@@ -229,7 +227,7 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
                     ampaac_reader_skip(rd, hdr.frameLength);
                     return FMOD_OK;
                 }
-            } else if (rd->atEnd || rd->fault != FMOD_OK) {
+            } else {
                 /* Truncated final frame. */
                 ampaac_reader_skip(rd, avail);
                 return rd->fault != FMOD_OK ? rd->fault : FMOD_ERR_FILE_EOF;
