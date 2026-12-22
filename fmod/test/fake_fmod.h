@@ -24,10 +24,10 @@ typedef struct fake_file {
     unsigned int               reads;
     int                        sampleRateTags;
     float                      lastSampleRate;
-    int                        lengthTags;       /* AMPAAC_LENGTH_TAG count and last value (ms) */
+    int                        lengthTags;       /* AMP_AAC_LENGTH_TAG count and last value (ms) */
     unsigned int               lengthTagMs;
-    char                       profiles[128];    /* AMPAAC_PROFILE_TAG values in order, '>' between */
-    int                        bitrateTags;      /* AMPAAC_BITRATE_TAG count and last value (0 if none) */
+    char                       profiles[128];    /* AMP_AAC_PROFILE_TAG values in order, '>' between */
+    int                        bitrateTags;      /* AMP_AAC_BITRATE_TAG count and last value (0 if none) */
     unsigned int               bitrateBps;
 } fake_file;
 

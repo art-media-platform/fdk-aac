@@ -1,7 +1,7 @@
 /*
  * ampaac — ADTS container: probe, frame walk, resync, seek index and length estimate.
  *
- * A complete header walk declares the length at open. Otherwise FMOD reads to decoder EOF.
+ * ADTS declares no length: FMOD reads to decoder EOF, and the length travels as AMP_AAC_LENGTH_TAG.
  * Seeks walk headers from indexed offsets within a time budget and estimate beyond the walk.
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
@@ -24,13 +24,13 @@
 
 unsigned int ampaac_hop_budget_ms = AMPAAC_HOP_BUDGET_MS;
 
-static double clock_ms(void) {
+static unsigned long long clock_ms(void) {
 #if defined(_WIN32)
-    return (double)GetTickCount64();
+    return GetTickCount64();
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+    return (unsigned long long)ts.tv_sec * 1000u + ts.tv_nsec / 1000000u;
 #endif
 }
 
@@ -99,7 +99,7 @@ static long find_sync(const unsigned char* buf, unsigned int len, int endIsEOF) 
 
 /* Adds an exact anchor past the last one; when full, keeps every other anchor and doubles the stride. */
 static void index_append(ampaac_codec* aac, unsigned int offset, unsigned int pcm) {
-    if (aac->indexLen > 0 && aac->index[aac->indexLen - 1].offset >= offset) {
+    if (aac->index[aac->indexLen - 1].offset >= offset) {
         return;
     }
     if (aac->indexLen == INDEX_CAP) {
@@ -117,15 +117,6 @@ static void index_append(ampaac_codec* aac, unsigned int offset, unsigned int pc
 
 static const ampaac_index_entry* last_anchor(const ampaac_codec* aac) {
     return &aac->index[aac->indexLen - 1];
-}
-
-void ampaac_adts_reset_index(ampaac_codec* aac) {
-    /* The first frame is an exact anchor before anything decodes: FMOD seeks to 0 right after open. */
-    aac->index[0].offset  = aac->dataStart;
-    aac->index[0].pcm     = 0;
-    aac->indexLen         = 1;
-    aac->indexStride      = INDEX_STRIDE;
-    aac->framesSinceIndex = 1;
 }
 
 /* Scans forward for a chained sync and moves the reader onto it. `from` is 1 when the frame at the read
@@ -172,7 +163,6 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     int                  endIsEOF = rd->atEnd && rd->fault == FMOD_OK;
     long                 found = find_sync(head, avail, endIsEOF);
     unsigned int         at;
-    unsigned int         bytes = 0;
     unsigned int         frames = 0;
     ampaac_adts_header   hdr;
 
@@ -185,13 +175,12 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     ampaac_adts_parse(head + at, avail - at, &aac->adtsFirst);
     while (at + ADTS_MIN_HEADER <= avail && ampaac_adts_parse(head + at, avail - at, &hdr)
            && at + hdr.frameLength <= avail) {
-        bytes += hdr.frameLength;
         frames++;
         at += hdr.frameLength;
     }
     aac->container      = AMPAAC_ADTS;
     aac->dataStart      = rd->pos + (unsigned int)found;
-    aac->meanFrameBytes = frames ? bytes / frames : 0;
+    aac->meanFrameBytes = frames ? (at - (unsigned int)found) / frames : 0;
     aac->index          = (ampaac_index_entry*)FMOD_CODEC_ALLOC(rd->codec, INDEX_CAP * sizeof(ampaac_index_entry), 16);
     if (!aac->index) {
         return FMOD_ERR_MEMORY;
@@ -288,7 +277,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
     ampaac_reader*     rd = &aac->reader;
     ampaac_index_entry at = *last_anchor(aac);
     unsigned int       from = at.offset;
-    double             deadline = clock_ms() + budgetMs;
+    unsigned long long deadline = clock_ms() + budgetMs;
     unsigned int       frames = 0;
 
     if (ampaac_reader_seek(rd, at.offset) != FMOD_OK) {
@@ -302,9 +291,9 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
 
         if (avail < ADTS_MIN_HEADER) {
             if (rd->atEnd && rd->fault == FMOD_OK && rd->pos == at.offset) {
-                /* Walked to the end: the length is exact. */
+                /* Walked to the end: the header count stands until a decode's end replaces it. */
                 aac->lengthPcm   = at.pcm;
-                aac->lengthExact = 1;
+                aac->lengthFinal = 1;
             }
             break;
         }
@@ -314,7 +303,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
             if (rd->size != AMPAAC_UNKNOWN && rd->size - rd->pos <= AMPAAC_TRAILER_MAX
                 && resync(aac, 1) == FMOD_ERR_FILE_EOF && aac->reader.fault == FMOD_OK) {
                 aac->lengthPcm   = at.pcm;
-                aac->lengthExact = 1;
+                aac->lengthFinal = 1;
             }
             break;
         }
@@ -323,7 +312,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
         }
         framePcm = (unsigned int)aac->frameSize * hdr.rawBlocks;
         if ((unsigned long long)at.pcm + framePcm + aac->leadPcm >= AMPAAC_UNKNOWN) {
-            break;   /* past FMOD's 32-bit PCM positions, the decoder's lead included: no exact length */
+            break;   /* past FMOD's 32-bit PCM positions, the decoder's lead included: no walked length */
         }
         if (at.pcm + framePcm > target) {
             break;
@@ -337,23 +326,28 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
         if (++frames % aac->indexStride == 0) {
             index_append(aac, at.offset, at.pcm);
         }
-        if (at.offset - from >= maxBytes || ((frames & 15) == 0 && clock_ms() > deadline)) {
+        if (at.offset - from >= maxBytes || ((frames & 15) == 0 && clock_ms() >= deadline)) {
             break;
         }
     }
     index_append(aac, at.offset, at.pcm);
 }
 
-void ampaac_adts_walk_to_end(ampaac_codec* aac) {
-    hop_toward(aac, AMPAAC_UNKNOWN, 0xFFFFFFFFu, AMPAAC_UNKNOWN);
-}
-
-/* The open walks the stream's first AMPAAC_OPEN_WALK bytes: the length estimate comes from their mean frame
-   size, not the probe's 8 KB (a quiet opening under VBR made that 40 % long), a stream that ends inside them
-   declares its exact length, and early seeks land in the index. A stream without a size has no estimate to
-   improve, and a live one delivers these bytes only in real time. */
-void ampaac_adts_walk_open(ampaac_codec* aac) {
-    if (aac->reader.size != AMPAAC_UNKNOWN) {
+/* The open walks the first AMPAAC_OPEN_WALK bytes (FMOD_ACCURATETIME: the whole stream) for the length estimate; the
+   probe's 8 KB put a quiet VBR opening 40 % long. A stream without a size (live) delivers them only in real time. */
+void ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode) {
+    /* The first frame is an exact anchor before anything decodes: FMOD seeks to 0 right after open. */
+    aac->index[0].offset  = aac->dataStart;
+    aac->index[0].pcm     = 0;
+    aac->indexLen         = 1;
+    aac->indexStride      = INDEX_STRIDE;
+    aac->framesSinceIndex = 1;
+    if (aac->reader.size == AMPAAC_UNKNOWN) {
+        return;
+    }
+    if (usermode & FMOD_ACCURATETIME) {
+        hop_toward(aac, AMPAAC_UNKNOWN, 0xFFFFFFFFu, AMPAAC_UNKNOWN);
+    } else {
         hop_toward(aac, AMPAAC_UNKNOWN, ampaac_hop_budget_ms, AMPAAC_OPEN_WALK);
     }
 }
@@ -375,7 +369,7 @@ void ampaac_adts_estimate_length(ampaac_codec* aac) {
     const ampaac_index_entry* last;
     unsigned long long        pcm;
 
-    if (aac->lengthExact || aac->lengthFinal || aac->indexLen == 0) {
+    if (aac->lengthExact || aac->lengthFinal) {
         return;
     }
     mean = mean_frame_bytes(aac);

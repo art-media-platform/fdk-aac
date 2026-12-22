@@ -8,7 +8,7 @@
  * Length. FMOD 2.03 ends a stream at the lengthpcm declared at open: it plays on to that length when the
  * data ends sooner and cuts the tail when it ends later, and it never re-reads the length or calls
  * getlength. So a stream declares its length only when the length is exact; otherwise it declares it
- * unknown, FMOD ends at the decoder's EOF, and the running estimate travels as AMPAAC_LENGTH_TAG for the
+ * unknown, FMOD ends at the decoder's EOF, and the running estimate travels as AMP_AAC_LENGTH_TAG for the
  * player's duration.
  */
 #include <string.h>
@@ -178,7 +178,7 @@ static void advance(ampaac_codec* aac, unsigned int frames) {
     aac->decodedPcm += frames;
 }
 
-/* Sends the length estimate as AMPAAC_LENGTH_TAG when it moved by half a second or became exact. */
+/* Sends the length estimate as AMP_AAC_LENGTH_TAG when it moved by half a second or became exact. */
 static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     unsigned int ms;
     unsigned int moved;
@@ -198,7 +198,7 @@ static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
         return;
     }
     aac->publishedMs = ms;
-    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_LENGTH_TAG, &ms, sizeof(ms), FMOD_TAGDATATYPE_INT, 1);
+    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMP_AAC_LENGTH_TAG, &ms, sizeof(ms), FMOD_TAGDATATYPE_INT, 1);
     TRACE("length tag %u ms%s", ms, aac->lengthExact ? " (exact)" : "");
 }
 
@@ -219,17 +219,17 @@ static const char* profile_name(const CStreamInfo* info) {
     return "AAC-LC";
 }
 
-/* Sends AMPAAC_PROFILE_TAG when the profile changed (implicit SBR or PS can surface after open, at any rate). */
+/* Sends AMP_AAC_PROFILE_TAG when the profile changed (implicit SBR or PS can surface after open, at any rate). */
 static void publish_profile(FMOD_CODEC_STATE* state, ampaac_codec* aac, const char* profile) {
     if (profile == aac->publishedProfile) {
         return;
     }
     aac->publishedProfile = profile;
-    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_PROFILE_TAG, (void*)profile, (unsigned int)strlen(profile) + 1,
+    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMP_AAC_PROFILE_TAG, (void*)profile, (unsigned int)strlen(profile) + 1,
                         FMOD_TAGDATATYPE_STRING, 1);
 }
 
-/* Sends AMPAAC_BITRATE_TAG when the payload's mean bitrate changed. */
+/* Sends AMP_AAC_BITRATE_TAG when the payload's mean bitrate changed. */
 static void publish_bitrate(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     unsigned int       ticksPerSecond = aac->container == AMPAAC_MP4 ? (unsigned int)aac->openRate : 55125u;
     unsigned long long bps;
@@ -242,7 +242,7 @@ static void publish_bitrate(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
         return;
     }
     aac->publishedBps = (unsigned int)bps;
-    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_BITRATE_TAG, &aac->publishedBps, sizeof(aac->publishedBps), FMOD_TAGDATATYPE_INT, 1);
+    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMP_AAC_BITRATE_TAG, &aac->publishedBps, sizeof(aac->publishedBps), FMOD_TAGDATATYPE_INT, 1);
 }
 
 static FMOD_RESULT feed_next_au(ampaac_codec* aac) {
@@ -259,9 +259,9 @@ static FMOD_RESULT feed_next_au(ampaac_codec* aac) {
 }
 
 /* At the end of the stream the decoded total is the length: exact when decoding ran continuously from an
-   exact anchor, else the final estimate. A stream a limit ended keeps its estimate. */
+   exact anchor, else an estimate that replaces only a running one. A stream a limit ended keeps its estimate. */
 static void finish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
-    if (aac->lengthExact || aac->lengthFinal) {
+    if (aac->lengthExact || (aac->lengthFinal && !aac->exact)) {
         return;
     }
     if (aac->gaveUp) {
@@ -282,8 +282,6 @@ static int hand_out(FMOD_CODEC_STATE* state, ampaac_codec* aac, unsigned int fra
         aac->framesSincePublish = 0;
         publish_length(state, aac);
         publish_bitrate(state, aac);
-    } else if (aac->decodedPcm == aac->endPcm) {
-        publish_bitrate(state, aac);   /* FMOD stops reading at a declared length: no EOF follows */
     }
     if (aac->discard >= frames) {
         aac->discard -= frames;
@@ -641,18 +639,10 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     if (aac->container == AMPAAC_MP4) {
         ampaac_mp4_set_trim(aac);
     } else {
-        ampaac_adts_reset_index(aac);
-        if ((usermode & FMOD_ACCURATETIME) && aac->reader.size != AMPAAC_UNKNOWN) {
-            ampaac_adts_walk_to_end(aac);   /* reads the whole stream: exact length and a full seek index */
-        } else {
-            ampaac_adts_walk_open(aac);
-        }
+        ampaac_adts_walk_open(aac, usermode);
         if (aac->reader.fault != FMOD_OK) {
             /* Past the AAC evidence a transport fault passes through as it is; the rewind below would erase it. */
             return fail_open(state, aac->reader.fault);
-        }
-        if (aac->lengthExact) {
-            aac->endPcm = aac->lengthPcm + aac->leadPcm;   /* the walk reached the end: an early end pads to it */
         }
     }
     res = rewind_container(aac);
@@ -767,7 +757,7 @@ static FMOD_RESULT F_CALL codec_setposition(FMOD_CODEC_STATE* state, int subsoun
         aac->decoder = 0;
         res = open_container_decoder(aac);
         if (res == FMOD_OK) {
-            aac->exact = 0;   /* priming must not index */
+            aac->exact = 0;   /* require a confirming ADTS header or EOF while re-priming */
             res = rewind_container(aac);
         }
         if (res == FMOD_OK) {

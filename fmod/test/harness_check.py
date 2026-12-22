@@ -113,7 +113,7 @@ def opened(report, subject, fields, errors, want_type, want_channels, ampaac=Tru
         # Only ampaac sets this tag: the plugin that opened the stream is ours.
         tag = number(fields, "tag_open_ms")
         ok = ok and bool(tag)
-        detail += f"; AMPAAC_LENGTH_MS at open {tag}"
+        detail += f"; AMP_AAC_LENGTH_MS at open {tag}"
     report.check(subject, "codec", ok, detail)
     return ready
 
@@ -170,7 +170,7 @@ def expected_profile(name):
 def check_tags(report, name, path, fields, want=None):
     profiles = [fields.get(f"profile_{when}") for when in ("open", "end")]
     want = want or [expected_profile(name)] * 2
-    report.check(name, "profile", profiles == want, f"AMPAAC_PROFILE at open, at the end: {profiles} (want {want})")
+    report.check(name, "profile", profiles == want, f"AMP_AAC_PROFILE at open, at the end: {profiles} (want {want})")
     size, seconds = payload(path)
     want_bps = int(size * 8 / seconds + Fraction(1, 2))
     at_open, at_end = fields.get("bitrate_open_bps"), number(fields, "bitrate_end_bps")
@@ -179,7 +179,7 @@ def check_tags(report, name, path, fields, want=None):
         ok = ok and at_open == str(at_end)
     else:
         ok = ok and at_open == "-"   # these short streams reach no publication before the end
-    report.check(name, "bitrate", ok, f"AMPAAC_BITRATE_BPS at open {at_open}, at the end {at_end}; payload {size} B over "
+    report.check(name, "bitrate", ok, f"AMP_AAC_BITRATE_BPS at open {at_open}, at the end {at_end}; payload {size} B over "
                  f"{float(seconds * 1000):.1f} ms = {want_bps} bps")
 
 
@@ -202,10 +202,11 @@ def check_play(report, args, name):
         report.check(name, "length", declared == want_ms, f"declared {declared} ms (exact {want_ms})")
         end_ms = want_ms
     else:
-        # These short files end inside the open's 128 KiB walk: their exact length is declared at open.
-        ok = tag_end is not None and declared == tag_end and want_ms <= tag_end <= want_ms + ADTS_TAIL_MS
+        # ADTS declares no length. These short files end inside the open's 128 KiB walk: its tag is their length.
+        ok = tag_end is not None and declared == UNKNOWN_LENGTH and number(fields, "tag_open_ms") == tag_end and \
+            want_ms <= tag_end <= want_ms + ADTS_TAIL_MS
         report.check(name, "length", ok, f"declared {'unknown' if declared == UNKNOWN_LENGTH else declared}; "
-                     f"AMPAAC_LENGTH_MS at end {tag_end} (content {want_ms} + priming/padding)")
+                     f"AMP_AAC_LENGTH_MS at open {fields.get('tag_open_ms')}, at end {tag_end} (content {want_ms} + priming/padding)")
         end_ms = tag_end or want_ms
     last = number(fields, "last_position_ms")
     stopped = number(fields, "stopped_after_s", float)
@@ -236,8 +237,10 @@ def check_getlength(report, args, name):
     if not opened(report, subject, fields, errors, TYPE_PLUGIN, 2):
         return
     lengths = [number(fields, f"length_{when}_ms") for when in ("open", "repeat", "after1s", "end")]
-    report.check(subject, "length", None not in lengths and len(set(lengths)) == 1,
-                 f"at open, again, after 1 s of play, at the end: {lengths} ms")
+    # ADTS declares no length: FMOD reports it unknown until the decoder's end of stream, then the length played.
+    ok = lengths[:3] == [UNKNOWN_LENGTH] * 3 and lengths[3] == number(fields, "tag_end_ms")
+    report.check(subject, "length", ok, f"at open, again, after 1 s of play, at the end: {lengths} ms; "
+                 f"AMP_AAC_LENGTH_MS at end {fields.get('tag_end_ms')}")
 
 
 def write_sequences(media):
@@ -267,8 +270,8 @@ def check_restart(report, args, name):
     stopped = number(fields, "stopped_after_s", float)
     ok = fields.get("profile_end") == "HE-AAC" and number(fields, "bitrate_end_bps") and stopped is not None and \
         abs(stopped - RESTART_AT_S - seconds) <= 0.3 + ADTS_TAIL_MS / 1000
-    report.check(subject, "profile", ok, f"seek to 0 at {fields.get('seek_at_s')} s; at the end AMPAAC_PROFILE "
-                 f"{fields.get('profile_end')}, AMPAAC_BITRATE_BPS {fields.get('bitrate_end_bps')}; stopped after {stopped} s")
+    report.check(subject, "profile", ok, f"seek to 0 at {fields.get('seek_at_s')} s; at the end AMP_AAC_PROFILE "
+                 f"{fields.get('profile_end')}, AMP_AAC_BITRATE_BPS {fields.get('bitrate_end_bps')}; stopped after {stopped} s")
 
 
 def check_control(report, args, name):

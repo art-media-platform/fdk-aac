@@ -123,7 +123,7 @@ static void report_length(FMOD_SOUND* sound, const char* when) {
     p_FMOD_Sound_GetLength(sound, &pcm, FMOD_TIMEUNIT_PCM);
     p_FMOD_Sound_GetLength(sound, &ms, FMOD_TIMEUNIT_MS);
     /* The codec's length estimate for a stream FMOD reports as unknown length. */
-    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_LENGTH_MS", 0, &tag) == FMOD_OK && tag.datalen == sizeof(tagMs)) {
+    if (p_FMOD_Sound_GetTag(sound, "AMP_AAC_LENGTH_MS", 0, &tag) == FMOD_OK && tag.datalen == sizeof(tagMs)) {
         memcpy(&tagMs, tag.data, sizeof(tagMs));
     }
     printf("length_%s_pcm=%u length_%s_ms=%u tag_%s_ms=%u\n", when, pcm, when, ms, when, tagMs);
@@ -135,13 +135,13 @@ static void report_format_tags(FMOD_SOUND* sound, const char* when) {
     char         bps[16] = "invalid";
     unsigned int value;
     FMOD_TAG     tag;
-    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_PROFILE", 0, &tag) == FMOD_OK
+    if (p_FMOD_Sound_GetTag(sound, "AMP_AAC_PROFILE", 0, &tag) == FMOD_OK
         && tag.type == FMOD_TAGTYPE_USER && tag.datatype == FMOD_TAGDATATYPE_STRING
         && tag.datalen > 0 && tag.datalen <= sizeof(profile)) {
         memcpy(profile, tag.data, tag.datalen);
         profile[tag.datalen - 1] = 0;
     }
-    FMOD_RESULT result = p_FMOD_Sound_GetTag(sound, "AMPAAC_BITRATE_BPS", 0, &tag);
+    FMOD_RESULT result = p_FMOD_Sound_GetTag(sound, "AMP_AAC_BITRATE_BPS", 0, &tag);
     if (result == FMOD_ERR_TAGNOTFOUND) {
         strcpy(bps, "-");
     } else if (result == FMOD_OK && tag.type == FMOD_TAGTYPE_USER && tag.datatype == FMOD_TAGDATATYPE_INT && tag.datalen == sizeof(value)) {

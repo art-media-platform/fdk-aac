@@ -39,11 +39,11 @@ typedef struct decoded {
     int          channels;
     unsigned int frames;
     unsigned int declaredLength;   /* waveformat.lengthpcm at open */
-    unsigned int tagAtOpenMs;      /* AMPAAC_LENGTH_TAG after open, 0 if none */
+    unsigned int tagAtOpenMs;      /* AMP_AAC_LENGTH_TAG after open, 0 if none */
     unsigned int tagAtEndMs;       /* ... after EOF */
     int          rateTags;         /* "Sample Rate Change" tags raised */
-    char         profiles[128];    /* AMPAAC_PROFILE_TAG values sent, '>' between */
-    unsigned int bitrateBps;       /* last AMPAAC_BITRATE_TAG value, 0 if none */
+    char         profiles[128];    /* AMP_AAC_PROFILE_TAG values sent, '>' between */
+    unsigned int bitrateBps;       /* last AMP_AAC_BITRATE_TAG value, 0 if none */
     short*       pcm;
 } decoded;
 
@@ -53,8 +53,8 @@ typedef struct fixture {
     int         channels;
     int         mp4;       /* M4A: exact length, priming trimmed to the source's first sample */
     int         moovEnd;   /* moov follows mdat: cutting the file's end cuts moov */
-    const char* profile;   /* AMPAAC_PROFILE_TAG */
-    unsigned int bps;     /* AMPAAC_BITRATE_TAG at the end: payload bytes over their exact duration */
+    const char* profile;   /* AMP_AAC_PROFILE_TAG */
+    unsigned int bps;     /* AMP_AAC_BITRATE_TAG at the end: payload bytes over their exact duration */
 } fixture;
 
 static const fixture fixtures[] = {
@@ -288,28 +288,29 @@ static void test_fixture(const fixture* fx) {
         CHECK(whole.frames == want, "decoded %u frames, want exactly 3.0 s (%u)", whole.frames, want);
         CHECK(whole.declaredLength == want, "declared length %u, want %u", whole.declaredLength, want);
     } else {
-        /* FMOD ends a stream at the declared length, so ADTS declares one only when the open's walk reached
-           the end, as it does for these short files; a longer stream's estimate travels as a tag. */
+        /* ADTS declares no length: its length travels as a tag. The open's walk reaches these short files' end, so the
+           tag at open is already the decoded length. */
         CHECK(whole.frames >= want && whole.frames <= want + want / 10,
               "decoded %u frames, want 3.0 s (%u) plus encoder priming and padding", whole.frames, want);
-        CHECK(whole.declaredLength == whole.frames, "declared length %u, want the walked %u", whole.declaredLength,
-              whole.frames);
-        CHECK(whole.tagAtOpenMs == frames_to_ms(whole.frames, whole.rate), "length tag at open %u ms, want exact %u ms",
+        CHECK(whole.declaredLength == AMPAAC_UNKNOWN, "declared length %u, want unknown", whole.declaredLength);
+        CHECK(whole.tagAtOpenMs == frames_to_ms(whole.frames, whole.rate), "length tag at open %u ms, want the walked %u ms",
               whole.tagAtOpenMs, frames_to_ms(whole.frames, whole.rate));
     }
     CHECK(whole.tagAtEndMs == frames_to_ms(whole.frames, whole.rate),
           "length tag at EOF %u ms, want exact %u ms", whole.tagAtEndMs, frames_to_ms(whole.frames, whole.rate));
 
-    /* FMOD_ACCURATETIME walks the stream at open: exact declared length. */
+    /* FMOD_ACCURATETIME: M4A declares its exact length; ADTS walks the stream at open and tags the count. */
     fake_file_init(&file, src.data, src.size);
     res = open_file(&file, FMOD_ACCURATETIME);
-    CHECK(res == FMOD_OK && file.state.waveformat->lengthpcm == whole.frames,
-          "ACCURATETIME declared length %u, want %u", res == FMOD_OK ? file.state.waveformat->lengthpcm : 0, whole.frames);
+    CHECK(res == FMOD_OK && file.state.waveformat->lengthpcm == (fx->mp4 ? whole.frames : AMPAAC_UNKNOWN)
+              && file.lengthTagMs == frames_to_ms(whole.frames, whole.rate),
+          "ACCURATETIME declared length %u, length tag %u ms (want %u frames)", res == FMOD_OK ? file.state.waveformat->lengthpcm : 0,
+          file.lengthTagMs, whole.frames);
     if (res == FMOD_OK) {
         close_file(&file);
     }
 
-    /* Trailing tags (an APE footer, then ID3v1) follow the last frame: the length stays exact at EOF and in
+    /* Trailing tags (an APE footer, then ID3v1) follow the last frame: the length tag stays exact at EOF and in
        the ACCURATETIME walk. */
     if (!fx->mp4) {
         unsigned char* tagged = (unsigned char*)malloc(src.size + 160);
@@ -326,9 +327,10 @@ static void test_fixture(const fixture* fx) {
         free(trailed.pcm);
         fake_file_init(&file, tagged, src.size + 160);
         res = open_file(&file, FMOD_ACCURATETIME);
-        CHECK(res == FMOD_OK && file.state.waveformat->lengthpcm == whole.frames,
-              "ACCURATETIME with trailing tags: length %u, want %u", res == FMOD_OK ? file.state.waveformat->lengthpcm : 0,
-              whole.frames);
+        CHECK(res == FMOD_OK && file.state.waveformat->lengthpcm == AMPAAC_UNKNOWN
+                  && file.lengthTagMs == frames_to_ms(whole.frames, whole.rate),
+              "ACCURATETIME with trailing tags: declared %u, length tag %u ms (want %u frames)",
+              res == FMOD_OK ? file.state.waveformat->lengthpcm : 0, file.lengthTagMs, whole.frames);
         if (res == FMOD_OK) {
             close_file(&file);
         }
@@ -874,8 +876,10 @@ static void test_long_adts(void) {
 
     fake_file_init(&file, data, size);
     res = open_file(&file, FMOD_ACCURATETIME);
-    CHECK(res == FMOD_OK && file.state.waveformat->lengthpcm == whole.frames,
-          "long ACCURATETIME length %u, want %u", res == FMOD_OK ? file.state.waveformat->lengthpcm : 0, whole.frames);
+    CHECK(res == FMOD_OK && file.state.waveformat->lengthpcm == AMPAAC_UNKNOWN
+              && file.lengthTagMs == frames_to_ms(whole.frames, whole.rate),
+          "long ACCURATETIME: declared %u, length tag %u ms (want %u frames)",
+          res == FMOD_OK ? file.state.waveformat->lengthpcm : 0, file.lengthTagMs, whole.frames);
     if (res == FMOD_OK) {
         ampaac_codec* aac = (ampaac_codec*)file.state.plugindata;
         unsigned int  targets[] = { whole.frames - 44100 * 3, whole.frames / 2 + 777, 1024 * 1000 + 5 };
@@ -1449,8 +1453,11 @@ static void test_length_estimate(void) {
     unsigned int   at = 0;
     unsigned int   n;
     decoded        whole;
+    decoded        pass;
     fake_file      file;
     FMOD_RESULT    res;
+    FMOD_RESULT    replay;
+    unsigned int   farMs = 0;
 
     printf("length estimate\n");
     for (n = 0; n < 2; n++, at += silence.size) {
@@ -1469,6 +1476,23 @@ static void test_length_estimate(void) {
         CHECK(file.lengthTags > 0 && fabs((double)file.lengthTagMs - truth) < truth * 0.25,
               "quiet-opening ADTS: length tag at open %u ms, decoded %.0f ms (want within 25 %%)", file.lengthTagMs,
               truth);
+        /* A far seek's end leaves an estimate; a replay from 0 to the end replaces it with the decoded total. */
+        replay = codec()->setposition(&file.state, 0, 100 * 44100, FMOD_TIMEUNIT_PCM);
+        if (replay == FMOD_OK) {
+            replay = read_all(&file, 4096, &pass);
+            free(pass.pcm);
+            farMs = file.lengthTagMs;
+        }
+        if (replay == FMOD_OK) {
+            replay = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
+        }
+        if (replay == FMOD_OK) {
+            replay = read_all(&file, 4096, &pass);
+            free(pass.pcm);
+        }
+        CHECK(replay == FMOD_OK && file.lengthTagMs == frames_to_ms(whole.frames, whole.rate),
+              "quiet-opening ADTS: far seek, then a replay from 0: %d, length tag %u ms, then %u (want %u)", replay, farMs,
+              file.lengthTagMs, frames_to_ms(whole.frames, whole.rate));
         close_file(&file);
     }
     if (res == FMOD_OK) {
@@ -1695,33 +1719,59 @@ static void test_stream_boundaries(void) {
         free(tone.data);
     }
 
-    /* A short ADTS whose rate changes (HE-AAC 48 kHz, then LC 44.1 kHz) must not declare an exact length computed
-       from the first stream's frame size. */
+    /* A short ADTS whose frame size changes declares no length, whether its headers show the change (HE-AAC 48 kHz,
+       then LC 44.1 kHz) or not (implicit SBR on a 24 kHz core, after LC at 24 kHz and before it): sized, it decodes
+       and tags what the unsized control decodes. */
     {
+        static const char* const names[] = { "HE 48 kHz + LC 44.1 kHz", "LC 24 kHz + HE 48 kHz", "HE 48 kHz + LC 24 kHz" };
         blob           he = load("adts_he_48k_stereo.aac");
         blob           lc = load("adts_lc_44k_stereo.aac");
-        unsigned int   size = he.size + lc.size;
-        unsigned char* data = (unsigned char*)malloc(size);
+        blob           silence = load("adts_lc_44k_silence.aac");
+        unsigned int   quiet = adts_prefix(silence.data, silence.size, 1);
+        unsigned int   i;
 
-        memcpy(data, he.data, he.size);
-        memcpy(data + he.size, lc.data, lc.size);
-        fake_file_init(&file, data, size);
-        res = open_file(&file, 0);
-        CHECK(res == FMOD_OK, "HE then LC ADTS: open %d", res);
-        if (res == FMOD_OK) {
-            unsigned int declared = file.state.waveformat->lengthpcm;
-            decoded      out;
-            FMOD_RESULT  readRes = read_all(&file, 4096, &out);
+        for (i = 0; i < 3; i++) {
+            unsigned int   size = i == 0 ? he.size + lc.size : 89 * quiet + 2 * he.size;
+            unsigned char* data = (unsigned char*)malloc(size);
+            unsigned int   n;
+            decoded        sized;
+            decoded        control;
+            FMOD_RESULT    controlRes = FMOD_ERR_INTERNAL;
 
-            CHECK(declared == AMPAAC_UNKNOWN || (readRes == FMOD_OK && declared == out.frames),
-                  "HE then LC ADTS: declared %u, decoded %u frames (want unknown, or the decoded count)", declared,
-                  out.frames);
-            free(out.pcm);
-            close_file(&file);
+            memset(&control, 0, sizeof(control));
+            if (i == 0) {
+                memcpy(data, he.data, he.size);
+                memcpy(data + he.size, lc.data, lc.size);
+            } else {
+                unsigned char* core = data + (i == 1 ? 0 : 2 * he.size);
+                unsigned char* pair = data + (i == 1 ? 89 * quiet : 0);
+
+                for (n = 0; n < 89; n++) {
+                    memcpy(core + n * quiet, silence.data, quiet);
+                    core[n * quiet + 2] = 0x58;   /* sampling frequency index 6: 24 kHz, the HE fixture's core rate */
+                }
+                memcpy(pair, he.data, he.size);
+                memcpy(pair + he.size, he.data, he.size);
+            }
+            res = decode_blob(data, size, 4096, &sized);
+            fake_file_init(&file, data, size);
+            file.sizeUnknown = 1;
+            if (open_file(&file, 0) == FMOD_OK) {
+                controlRes = read_all(&file, 4096, &control);
+                close_file(&file);
+            }
+            CHECK(res == FMOD_OK && controlRes == FMOD_OK && sized.declaredLength == AMPAAC_UNKNOWN
+                      && sized.frames == control.frames && sized.tagAtEndMs == frames_to_ms(control.frames, control.rate),
+                  "%s ADTS: %d, declared %u, %u frames, length tag %u ms; unsized %d, %u frames (%u ms)", names[i], res,
+                  sized.declaredLength, sized.frames, sized.tagAtEndMs, controlRes, control.frames,
+                  frames_to_ms(control.frames, control.rate));
+            free(sized.pcm);
+            free(control.pcm);
+            free(data);
         }
-        free(data);
         free(he.data);
         free(lc.data);
+        free(silence.data);
     }
 
     /* A 64-bit iTunSMPB sample count past UINT64_MAX / rate reads as absent (the length the file declares with a

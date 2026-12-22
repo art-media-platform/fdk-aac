@@ -33,21 +33,21 @@ FMOD 2.03 ends a stream at the length its codec declares at open: it plays on to
 codec's data ends sooner, cuts the tail when the data runs longer, and never asks for the length again. So:
 
 - **Length:** M4A declares its exact length (for a truncated file, the length of the access units it holds).
-  An ADTS open walks the frame headers of the stream's first 128 KiB (the bytes FMOD buffers before READY at a
-  128 KiB stream buffer). Its 100 ms budget is checked every 16 frames, between reads that can each wait up to
-  FMOD's network timeout on a still-arriving stream, and a transport fault in the walk ends the open. A stream
-  that ends inside them declares its exact length, unless its sampling rate or profile changes on the way (the
-  walk stops there); a longer one declares an unknown length, so FMOD ends it at the decoder's end of stream.
-  Its running estimate is published as the tag `AMPAAC_LENGTH_MS` (`FMOD_TAGTYPE_USER`, 32-bit integer), from
-  the mean frame size of the frames known so far. A 90 s VBR speech file with a
-  quiet opening estimates 97 s at open (the probe's 8 KB alone gave 126 s). A stream without a size gets no
-  walk and no estimate. The walk needs a server with Range support: it reads past what FMOD can rewind without
-  one, and the rewind that follows is a seek. Measured on FMOD 2.03.14: a sized ADTS stream from a server that
-  does not advertise `Accept-Ranges` fails its open with `FMOD_ERR_FILE_COULDNOTSEEK`. With
-  `FMOD_ACCURATETIME`, ADTS walks a sized stream's frame headers at open to its end and declares its exact length,
-  unless the sampling rate or profile changes on the way or the samples, with the decoder's lead, would pass FMOD's
-  32-bit PCM positions (about 27 h at 44.1 kHz): the walk stops there, and the length stays an estimate. A stream
-  without a size is not walked.
+  ADTS declares an unknown length, so FMOD ends it at the decoder's end of stream: implicit SBR can double a
+  frame's samples with no change in its header, so no header count is exact. Its length travels as the tag
+  `AMP_AAC_LENGTH_MS` (`FMOD_TAGTYPE_USER`, 32-bit integer). An ADTS open walks the frame headers of the stream's
+  first 128 KiB (the bytes FMOD buffers before READY at a 128 KiB stream buffer). Its 100 ms budget is checked
+  every 16 frames, between reads that can each wait up to FMOD's network timeout on a still-arriving stream, and a
+  transport fault in the walk ends the open. A stream that ends inside them tags their count, unless its sampling
+  rate or profile changes on the way (the walk stops there); a longer one tags a running estimate from the mean
+  frame size of the frames known so far. A 90 s VBR speech file with a quiet opening estimates 97 s at open (the
+  probe's 8 KB alone gave 126 s). A decode from the start to the end tags the decoded total; an end reached after
+  an estimated seek replaces only an estimate. A stream without a size gets no walk and no estimate. The walk
+  needs a server with Range support: it reads past what FMOD can rewind without one, and the rewind that follows
+  is a seek. Measured on FMOD 2.03.14: a sized ADTS stream from a server that does not advertise `Accept-Ranges`
+  fails its open with `FMOD_ERR_FILE_COULDNOTSEEK`. With `FMOD_ACCURATETIME`, ADTS walks a sized stream's frame
+  headers at open to its end, unless the sampling rate or profile changes on the way or the samples, with the
+  decoder's lead, would pass FMOD's 32-bit PCM positions (about 27 h at 44.1 kHz): the walk stops there.
 - **Seeking:** M4A seeks are sample-exact: decoding restarts 8 access units ahead of the target (xHE-AAC: from
   the sync sample at or before that point) and drops the pre-roll output. An ADTS seek to within 256 KiB of
   the nearest known frame walks frame headers forward, for up to 100 ms and at most 256 KiB, and lands exactly
@@ -77,9 +77,8 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   missing span loops the ring's audio to the declared end (measured at 16 and 128 KiB stream buffers).
   M4A access units read from stale bytes fail to decode, and fdk's concealment holds the output near
   silence (under −66 dBFS) to the declared end. A server must never cut a body.
-- **Data ending before an exact length** (an M4A's, or an ADTS stream's whose walk reached its end at open; a
-  failed decoder, a cut before the ring wraps): ampaac plays silence to that length. What FMOD itself plays past a
-  codec's early end is unmeasured.
+- **Data ending before an M4A's declared length** (a failed decoder, a cut before the ring wraps): ampaac plays
+  silence to that length. What FMOD itself plays past a codec's early end is unmeasured. ADTS ends with its data.
 - **Errors:** open returns `FMOD_ERR_FORMAT` for data that is not AAC. Before the data shows `ftyp` or an
   ADTS frame chain, a network failure (`FMOD_ERR_NET_SOCKET_ERROR`, `FMOD_ERR_NET_CONNECT`, `FMOD_ERR_HTTP*`)
   ends the open as it is, and any other file error answers `FMOD_ERR_FORMAT`, which FMOD's codec API treats
@@ -105,9 +104,9 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   STREAM; raise both with `FMOD_Thread_SetAttributes` before the first System is created (192 KiB leaves 3.9×).
 
 FMOD reports a sound opened by a plugin codec as `FMOD_SOUND_TYPE_UNKNOWN`.
-Two `FMOD_TAGTYPE_USER` tags describe the audio. `AMPAAC_PROFILE` (string) reports `AAC-LC`, `HE-AAC`, `HE-AACv2`,
+Two `FMOD_TAGTYPE_USER` tags describe the audio. `AMP_AAC_PROFILE` (string) reports `AAC-LC`, `HE-AAC`, `HE-AACv2`,
 `xHE-AAC` or `AAC` at open. Clean frames update it after startup, even at unchanged Hz. Drain frames are ignored.
-`AMPAAC_BITRATE_BPS` (32-bit integer) measures access-unit payload alone, excluding headers, CRCs and cover art.
+`AMP_AAC_BITRATE_BPS` (32-bit integer) measures access-unit payload alone, excluding headers, CRCs and cover art.
 M4A reports the encoded average at open. ADTS checks its running mean every 256 handouts and at the end,
 sending changes only. Each frame uses its own duration. Replayed regions count again and skipped regions do not.
 

@@ -28,10 +28,10 @@
 #define AMPAAC_BOX_LIMIT     64u       /* MP4: top-level boxes walked looking for moov (files have a handful) */
 #define AMPAAC_STARTUP_DROP  8u        /* frames at another rate a restarted decoder may drop (SBR start-up) */
 #define AMPAAC_CONCEAL_LIMIT_MS 10000u /* ADTS of unknown size: consecutive concealed output that ends it */
-#define AMPAAC_LENGTH_TAG    "AMPAAC_LENGTH_MS"   /* FMOD_TAGTYPE_USER, INT: length estimate for a stream
-                                                     FMOD reports as unknown length */
-#define AMPAAC_PROFILE_TAG   "AMPAAC_PROFILE"     /* FMOD_TAGTYPE_USER, STRING: AAC-LC, HE-AAC, HE-AACv2, xHE-AAC or AAC */
-#define AMPAAC_BITRATE_TAG   "AMPAAC_BITRATE_BPS" /* FMOD_TAGTYPE_USER, INT: mean bits/s of the access units alone */
+#define AMP_AAC_LENGTH_TAG   "AMP_AAC_LENGTH_MS"   /* FMOD_TAGTYPE_USER, INT: length estimate for a stream
+                                                    FMOD reports as unknown length */
+#define AMP_AAC_PROFILE_TAG  "AMP_AAC_PROFILE"     /* FMOD_TAGTYPE_USER, STRING: AAC-LC, HE-AAC, HE-AACv2, xHE-AAC or AAC */
+#define AMP_AAC_BITRATE_TAG  "AMP_AAC_BITRATE_BPS" /* FMOD_TAGTYPE_USER, INT: mean bits/s of the access units alone */
 #define AMPAAC_UNKNOWN       0xFFFFFFFFu
 
 /* Reader over FMOD's codec file functions: a read-ahead window positioned anywhere in the file. */
@@ -126,13 +126,13 @@ typedef struct ampaac_codec {
     unsigned int          endPcm;
     unsigned int          lengthPcm;     /* current length estimate, AMPAAC_UNKNOWN if none */
     int                   lengthExact;   /* lengthPcm is the true end, not an estimate */
-    int                   lengthFinal;   /* lengthPcm is the decoded total at the end of the stream */
-    unsigned int          publishedMs;   /* last AMPAAC_LENGTH_TAG value sent, 0 if none */
+    int                   lengthFinal;   /* lengthPcm is a header walk's or an end's total: no estimate replaces it */
+    unsigned int          publishedMs;   /* last AMP_AAC_LENGTH_TAG value sent, 0 if none */
     unsigned int          framesSincePublish;
-    unsigned long long    payloadBytes;  /* access-unit bytes behind AMPAAC_BITRATE_TAG */
+    unsigned long long    payloadBytes;  /* access-unit bytes behind AMP_AAC_BITRATE_TAG */
     unsigned long long    payloadTicks;  /* their duration: ADTS ticks (1/55125 s), MP4 output samples */
-    unsigned int          publishedBps;  /* last AMPAAC_BITRATE_TAG value sent, 0 if none */
-    const char*           publishedProfile;   /* last AMPAAC_PROFILE_TAG value sent, NULL if none */
+    unsigned int          publishedBps;  /* last AMP_AAC_BITRATE_TAG value sent, 0 if none */
+    const char*           publishedProfile;   /* last AMP_AAC_PROFILE_TAG value sent, NULL if none */
     unsigned int          discard;       /* PCM frames still to drop (seek pre-roll and in-frame offset) */
     unsigned int          decodeFlags;   /* flags for the next aacDecoder_DecodeFrame */
     int                   exhausted;     /* no more access units */
@@ -170,10 +170,8 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac);
 /* Next access unit at the read position; returns FMOD_OK, FMOD_ERR_FILE_EOF at the end, or a file error. */
 FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen);
 FMOD_RESULT ampaac_adts_seek(ampaac_codec* aac, unsigned int targetPcm);
-void        ampaac_adts_reset_index(ampaac_codec* aac);
 void        ampaac_adts_estimate_length(ampaac_codec* aac);
-void        ampaac_adts_walk_to_end(ampaac_codec* aac);
-void        ampaac_adts_walk_open(ampaac_codec* aac);
+void        ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode);
 
 FMOD_RESULT ampaac_mp4_open(ampaac_codec* aac);
 void        ampaac_mp4_set_trim(ampaac_codec* aac);
