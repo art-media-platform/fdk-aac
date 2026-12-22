@@ -137,7 +137,7 @@ typedef struct ampaac_codec {
     unsigned int          decoderDelay;  /* CStreamInfo.outputDelay: samples fdk's output trails the model */
     unsigned int          drainLeft;     /* delayed samples still to flush out after the last access unit */
     int                   flushed;       /* AACDEC_FLUSH ran: SBR/PS dropped to upsampling (re-prime on seek) */
-    int                   started;       /* a frame has been handed out since the decoder last started clean */
+    int                   started;       /* a frame has been handed out since a clean start or a format change */
     unsigned int          startupDrops;  /* frames at another rate dropped since then */
     unsigned int          concealRun;    /* consecutive concealed frames */
     int                   gaveUp;        /* a limit ended the stream, not its data: the length stays an estimate */

@@ -349,9 +349,8 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
             aac->decodeFlags = 0;
         }
         info = IS_OUTPUT_VALID(err) ? aacDecoder_GetStreamInfo(aac->decoder) : NULL;
-        if (!info || info->frameSize <= 0 || info->numChannels <= 0 || info->sampleRate <= 0
-            || (unsigned int)info->frameSize * (unsigned int)(info->numChannels > aac->channels ? info->numChannels : aac->channels)
-                   > AMPAAC_PCM_CAP) {
+        if (!info || (unsigned int)info->frameSize * (unsigned int)(info->numChannels > aac->channels ? info->numChannels : aac->channels)
+                         > AMPAAC_PCM_CAP) {
             if (aac->exhausted) {
                 aac->drainLeft = 0;
                 continue;
@@ -393,6 +392,7 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                 }
                 aac->sampleRate = info->sampleRate;
                 aac->frameSize  = info->frameSize;
+                aac->started    = 0;
                 if (aac->container == AMPAAC_ADTS) {
                     ampaac_adts_size_changed(aac);
                 }
@@ -401,7 +401,8 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
         if (!concealed) {
             aac->concealRun = 0;
             if (aac->started && !aac->exhausted) {
-                /* A clean start's first frame can show SBR without PS (measured on the HE-AACv2 fixtures). */
+                /* The first frame after a clean start or a format change can show SBR without PS (measured on the
+                   HE-AACv2 fixtures). */
                 publish_profile(state, aac, profile_name(info));
             }
         } else if (++aac->concealRun > conceal_limit(aac)) {
@@ -526,9 +527,6 @@ static FMOD_RESULT learn_format(ampaac_codec* aac, ampaac_format* format) {
             return FMOD_ERR_FORMAT;
         }
         if (err != AAC_DEC_OK) {
-            continue;
-        }
-        if (info->sampleRate <= 0 || info->numChannels <= 0 || info->frameSize <= 0) {
             continue;
         }
         format->sampleRate = info->sampleRate;

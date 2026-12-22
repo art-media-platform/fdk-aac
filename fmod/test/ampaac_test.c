@@ -1323,6 +1323,30 @@ static void test_profile_change(void) {
         free(cases[i].data);
     }
 
+    /* LC, then HE-AACv2: the change's first frame shows SBR before PS, and no HE-AAC label goes out between them. */
+    {
+        blob      v2 = load("adts_hev2_48k_stereo.aac");
+        blob      joined;
+        decoded   pass;
+        fake_file file;
+
+        joined.size = lc.size + v2.size;
+        joined.data = (unsigned char*)malloc(joined.size);
+        memcpy(joined.data, lc.data, lc.size);
+        memcpy(joined.data + lc.size, v2.data, v2.size);
+        fake_file_init(&file, joined.data, joined.size);
+        if (open_file(&file, 0) == FMOD_OK) {
+            FMOD_RESULT res = read_all(&file, 4096, &pass);
+
+            free(pass.pcm);
+            CHECK(res == FMOD_OK && strcmp(file.profiles, "AAC-LC>HE-AACv2") == 0, "LC then HE-AACv2: %d, profile tags %s", res,
+                  file.profiles);
+            close_file(&file);
+        }
+        free(joined.data);
+        free(v2.data);
+    }
+
     /* A seek after open's restart, before any read, keeps every frame at the new rate: only a decoder restarted
        clean at the first frame has a start-up transient. */
     {
