@@ -179,7 +179,6 @@ static void advance(ampaac_codec* aac, unsigned int frames) {
     aac->decodedPcm += frames;
 }
 
-/* Sends the length estimate as AMP_AAC_LENGTH_TAG when it moved by half a second or became exact. */
 static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     unsigned int ms;
     unsigned int moved;
@@ -187,15 +186,12 @@ static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     if (aac->container == AMPAAC_ADTS) {
         ampaac_adts_estimate_length(aac);
     }
-    if (aac->lengthPcm == AMPAAC_UNKNOWN || aac->openRate <= 0) {
+    if (aac->lengthPcm == AMPAAC_UNKNOWN) {
         return;
     }
     ms    = (unsigned int)((unsigned long long)aac->lengthPcm * 1000u / (unsigned int)aac->openRate);
     moved = ms > aac->publishedMs ? ms - aac->publishedMs : aac->publishedMs - ms;
-    if (aac->publishedMs != 0 && moved < 500 && !aac->lengthExact && !aac->lengthFinal) {
-        return;
-    }
-    if (ms == aac->publishedMs) {
+    if (moved == 0 || (aac->publishedMs != 0 && moved < 500 && !aac->lengthFinal)) {
         return;
     }
     aac->publishedMs = ms;
@@ -264,13 +260,11 @@ static void finish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     if (aac->lengthExact || (aac->lengthFinal && !aac->fromStart)) {
         return;
     }
-    if (aac->gaveUp) {
-        publish_length(state, aac);
-        return;
+    if (!aac->gaveUp) {
+        aac->lengthPcm   = aac->decodedPcm > aac->leadPcm ? aac->decodedPcm - aac->leadPcm : 0;
+        aac->lengthExact = aac->fromStart;
+        aac->lengthFinal = 1;
     }
-    aac->lengthPcm   = aac->decodedPcm > aac->leadPcm ? aac->decodedPcm - aac->leadPcm : 0;
-    aac->lengthExact = aac->fromStart;
-    aac->lengthFinal = 1;
     publish_length(state, aac);
 }
 

@@ -169,7 +169,7 @@ static double channel_rms(const decoded* d, int channel, unsigned int from, unsi
 }
 
 static unsigned int frames_to_ms(unsigned int frames, int rate) {
-    return (unsigned int)((unsigned long long)frames * 1000u / (unsigned int)rate);
+    return rate > 0 ? (unsigned int)((unsigned long long)frames * 1000u / (unsigned int)rate) : AMPAAC_UNKNOWN;
 }
 
 /* Frequency of one channel from positive-going zero crossings over [from, from + count). */
@@ -420,8 +420,7 @@ static void test_fixture(const fixture* fx) {
         free(tail.pcm);
     }
 
-    /* Source without a size: ADTS has no length at all (FmodPlayer treats it as live); M4A still knows
-       its length from the sample tables. Decode unchanged. */
+    /* Without a source size, only M4A knows its length at open. */
     {
         decoded live;
         fake_file_init(&file, src.data, src.size);
@@ -1486,11 +1485,11 @@ static void test_length_estimate(void) {
     CHECK(res == FMOD_OK && whole.frames > 120 * 44100, "quiet-opening ADTS: %d, %u frames", res, whole.frames);
     fake_file_init(&file, data, size);
     if (res == FMOD_OK && open_file(&file, 0) == FMOD_OK) {
-        double truth = frames_to_ms(whole.frames, 44100);
+        long long truth = frames_to_ms(whole.frames, 44100);
         CHECK(file.state.waveformat->lengthpcm == AMPAAC_UNKNOWN, "quiet-opening ADTS: declared %u, want unknown",
               file.state.waveformat->lengthpcm);
-        CHECK(file.lengthTags > 0 && fabs((double)file.lengthTagMs - truth) < truth * 0.25,
-              "quiet-opening ADTS: length tag at open %u ms, decoded %.0f ms (want within 25 %%)", file.lengthTagMs,
+        CHECK(file.lengthTags > 0 && 4 * llabs((long long)file.lengthTagMs - truth) < truth,
+              "quiet-opening ADTS: length tag at open %u ms, decoded %lld ms (want within 25 %%)", file.lengthTagMs,
               truth);
         /* A far seek's end leaves an estimate; a replay from 0 to the end, resyncing past the junk, replaces it
            with the decoded total. */
@@ -1974,6 +1973,15 @@ static void test_pcm_range(void) {
             CHECK(file.state.waveformat->lengthpcm == AMPAAC_UNKNOWN && !aac->lengthFinal && file.lengthTagMs == wantMs,
                   "ACCURATETIME over %u LC frames: declared %u, final %d, length tag %u ms (want unknown, not final, %u ms)",
                   counts[c], file.state.waveformat->lengthpcm, aac->lengthFinal, file.lengthTagMs, wantMs);
+            if (c == 1) {
+                /* A decode's anchor on the final frame: a backward seek still lands on the opening anchor. */
+                aac->index[aac->indexLen - 1].offset = (counts[c] - 1) * frameLen;
+                aac->index[aac->indexLen - 1].pcm    = (counts[c] - 1) * aac->pcmPerFrame;
+                res = codec()->setposition(&file.state, 0, 44100, FMOD_TIMEUNIT_PCM);
+                CHECK(res == FMOD_OK && aac->reader.pos == aac->index[0].offset && aac->fromStart,
+                      "anchor at PCM 0xFFFFFC00, seek to 44100: %d, at byte %u, from start %d (want byte %u, from start)",
+                      res, aac->reader.pos, aac->fromStart, aac->index[0].offset);
+            }
             close_file(&file);
         }
         free(big);

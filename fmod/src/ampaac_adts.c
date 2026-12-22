@@ -250,19 +250,13 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
             }
         }
 
-        /* Lost sync: bytes are skipped, so positions past this point are estimates, unless no frame
-           follows before the data ends: then the bytes were a trailer (ID3v1, APE, Lyrics3), not lost audio. */
-        {
-            int wasExact = aac->exact;
-
+        /* A trailer at EOF preserves the exact position. */
+        res = resync(aac, 1);
+        if (res != FMOD_ERR_FILE_EOF || aac->gaveUp) {
             aac->exact = 0;
-            res = resync(aac, 1);
-            if (res == FMOD_ERR_FILE_EOF && !aac->gaveUp) {
-                aac->exact = wasExact;
-            }
-            if (res != FMOD_OK) {
-                return res;
-            }
+        }
+        if (res != FMOD_OK) {
+            return res;
         }
     }
 }
@@ -362,7 +356,7 @@ void ampaac_adts_estimate_length(ampaac_codec* aac) {
     const ampaac_index_entry* last;
     unsigned long long        pcm;
 
-    if (aac->lengthExact || aac->lengthFinal) {
+    if (aac->lengthFinal) {
         return;
     }
     mean = mean_frame_bytes(aac);
@@ -386,7 +380,7 @@ FMOD_RESULT ampaac_adts_seek(ampaac_codec* aac, unsigned int targetPcm) {
     FMOD_RESULT               res;
 
     last = last_anchor(aac);
-    if (start >= last->pcm + aac->pcmPerFrame
+    if (start >= (unsigned long long)last->pcm + aac->pcmPerFrame
         && (unsigned long long)(start - last->pcm) / aac->pcmPerFrame * mean_frame_bytes(aac) <= AMPAAC_READ_THROUGH) {
         /* The walk covers only bytes a netstream likely holds already (FMOD's ring is 256 KiB at AMP's stream
            buffer): one of its reads waits for bytes still arriving, which the time budget cannot cut short.
@@ -397,7 +391,7 @@ FMOD_RESULT ampaac_adts_seek(ampaac_codec* aac, unsigned int targetPcm) {
     }
     last = last_anchor(aac);
 
-    if (start < last->pcm + aac->pcmPerFrame) {
+    if (start < (unsigned long long)last->pcm + aac->pcmPerFrame) {
         /* Exact: the last anchor at or before start. */
         unsigned int lo = 0;
         unsigned int hi = aac->indexLen - 1;
