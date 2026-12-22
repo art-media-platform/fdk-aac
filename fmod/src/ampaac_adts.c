@@ -196,7 +196,6 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
         const unsigned char* p;
         unsigned int         avail = ampaac_reader_peek(rd, ADTS_MIN_HEADER + 2, &p);
         ampaac_adts_header   hdr;
-        ampaac_adts_header   next;
         FMOD_RESULT          res;
 
         if (avail < ADTS_MIN_HEADER) {
@@ -205,34 +204,27 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
         if (ampaac_adts_parse(p, avail, &hdr)) {
             unsigned int offset = rd->pos;
 
-            avail = ampaac_reader_peek(rd, hdr.frameLength + ADTS_MIN_HEADER, &p);
-            if (avail >= hdr.frameLength) {
-                int endsHere = avail < hdr.frameLength + ADTS_MIN_HEADER && rd->atEnd;
-
-                /* An estimated position needs a confirming header or EOF. */
-                if (aac->exact || endsHere || ampaac_adts_parse(p + hdr.frameLength, avail - hdr.frameLength, &next)
-                    || (avail >= hdr.frameLength + 3 && memcmp(p + hdr.frameLength, "ID3", 3) == 0)) {
-                    memcpy(aac->au, p, hdr.frameLength);
-                    *auLen = hdr.frameLength;
-                    aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;
-                    if (aac->sampleRate > 0 && !aac->flushed) {
-                        aac->payloadBytes += payload_bytes(&hdr);
-                        aac->payloadTicks += hdr.rawBlocks * blockTicks[hdr.sfIndex];
-                        if (aac->exact) {
-                            if (aac->framesSinceIndex == 0) {
-                                index_append(aac, offset, aac->decodedPcm);
-                            }
-                            aac->framesSinceIndex = (aac->framesSinceIndex + 1) % aac->indexStride;
-                        }
-                    }
-                    ampaac_reader_skip(rd, hdr.frameLength);
-                    return FMOD_OK;
-                }
-            } else {
+            avail = ampaac_reader_peek(rd, hdr.frameLength, &p);
+            if (avail < hdr.frameLength) {
                 /* Truncated final frame. */
                 ampaac_reader_skip(rd, avail);
                 return rd->fault != FMOD_OK ? rd->fault : FMOD_ERR_FILE_EOF;
             }
+            memcpy(aac->au, p, hdr.frameLength);
+            *auLen = hdr.frameLength;
+            aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;
+            if (aac->sampleRate > 0 && !aac->flushed) {
+                aac->payloadBytes += payload_bytes(&hdr);
+                aac->payloadTicks += hdr.rawBlocks * blockTicks[hdr.sfIndex];
+                if (aac->exact) {
+                    if (aac->framesSinceIndex == 0) {
+                        index_append(aac, offset, aac->decodedPcm);
+                    }
+                    aac->framesSinceIndex = (aac->framesSinceIndex + 1) % aac->indexStride;
+                }
+            }
+            ampaac_reader_skip(rd, hdr.frameLength);
+            return FMOD_OK;
         }
 
         /* A trailer at EOF preserves the exact position. */

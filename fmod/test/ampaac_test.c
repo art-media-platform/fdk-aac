@@ -466,19 +466,26 @@ static void test_fixture(const fixture* fx) {
         CHECK(res == FMOD_OK && icy.frames == whole.frames, "ID3-prefixed decode %d, %u frames (want %u)", res, icy.frames, whole.frames);
         free(icy.pcm);
 
-        /* The same tag between joined copies: the frame ahead of each tag decodes. */
+        /* Tags between joined copies (ID3v2, ID3v1, ID3v2): the frame ahead of each tag decodes. */
         {
-            unsigned char* joined = (unsigned char*)malloc(3 * src.size + 2 * junk);
+            unsigned char* joined = (unsigned char*)malloc(4 * src.size + 3 * junk);
+            unsigned int   at = 0;
 
-            for (n = 0; n < 3; n++) {
-                memcpy(joined + n * (src.size + junk), src.data, src.size);
-                if (n < 2) {
-                    memcpy(joined + n * (src.size + junk) + src.size, cut, junk);
+            for (n = 0; n < 4; n++) {
+                memcpy(joined + at, src.data, src.size);
+                at += src.size;
+                if (n == 1) {
+                    memset(joined + at, 0, 128);
+                    memcpy(joined + at, "TAG", 3);
+                    at += 128;
+                } else if (n < 3) {
+                    memcpy(joined + at, cut, junk);
+                    at += junk;
                 }
             }
-            res = decode_blob(joined, 3 * src.size + 2 * junk, 4096, &icy);
-            CHECK(res == FMOD_OK && icy.frames == 3 * whole.frames, "ID3-joined decode %d, %u frames (want %u)", res, icy.frames,
-                  3 * whole.frames);
+            res = decode_blob(joined, at, 4096, &icy);
+            CHECK(res == FMOD_OK && icy.frames == 4 * whole.frames, "tag-joined decode %d, %u frames (want %u)", res, icy.frames,
+                  4 * whole.frames);
             free(icy.pcm);
             free(joined);
         }

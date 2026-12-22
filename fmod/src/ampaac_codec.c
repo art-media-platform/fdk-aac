@@ -599,7 +599,6 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
 
     /* Probe decode on the decoder the stream keeps (it retains the SBR/PS header), pin the channel count,
        then restart from the first access unit. */
-    aac->exact = 1;
     res = learn_format(aac, &format);
     if (res != FMOD_OK) {
         return fail_open(state, res);
@@ -734,7 +733,6 @@ static FMOD_RESULT F_CALL codec_setposition(FMOD_CODEC_STATE* state, int subsoun
         aacDecoder_Close(aac->decoder);
         res = open_container_decoder(aac);
         if (res == FMOD_OK) {
-            aac->exact = 0;   /* require a confirming ADTS header or EOF while re-priming */
             res = rewind_container(aac);
         }
         if (res == FMOD_OK) {
