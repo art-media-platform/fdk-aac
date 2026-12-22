@@ -1999,6 +1999,34 @@ static void test_stream_boundaries(void) {
                 free(head);
                 close_file(&file);
             }
+            /* A second crossing of the switch keeps the decoded positions; a first one after a jump past it keeps only
+               the origin, and a replay from 0 re-indexes: either way a seek past the switch lands exactly. */
+            for (n = 0; i == 1 && n < 2; n++) {
+                fake_file_init(&file, data, size);
+                if (open_file(&file, 0) == FMOD_OK) {
+                    static const unsigned int target[2] = { 342144, 200000 };
+                    short*                    head = (short*)malloc((size_t)355000 * 2 * sizeof(short));
+                    FMOD_RESULT               step;
+                    unsigned int              got;
+
+                    read_frames(&file, head, n == 0 ? 355000 : 35000);
+                    step = codec()->setposition(&file.state, 0, n == 0 ? 0 : 192000, FMOD_TIMEUNIT_PCM);
+                    read_frames(&file, head, n == 0 ? 110000 : 12000);
+                    if (step == FMOD_OK && n == 1) {
+                        step = seek_drain(&file, 0, &pass);
+                    }
+                    if (step == FMOD_OK) {
+                        step = codec()->setposition(&file.state, 0, target[n], FMOD_TIMEUNIT_PCM);
+                    }
+                    got = read_frames(&file, head, 4096);
+                    CHECK(step == FMOD_OK && got == 4096 && max_diff(head, sized.pcm + (size_t)target[n] * 2, (size_t)got * 2) <= 1,
+                          "%s ADTS: %s, then a seek to %u: %d, %u frames, max |diff| %.0f", names[i],
+                          n == 0 ? "decode into HE, replay into HE" : "jump into HE, replay from 0", target[n], step, got,
+                          got ? max_diff(head, sized.pcm + (size_t)target[n] * 2, (size_t)got * 2) : -1.0);
+                    free(head);
+                    close_file(&file);
+                }
+            }
             for (n = 0; i == 1 && n <= 160; n += 160) {
                 fake_file_init(&file, data, size + n);
                 if (open_file(&file, 0) == FMOD_OK) {

@@ -238,14 +238,16 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
     }
 }
 
-/* A frame under the opening header that decodes at another size (implicit SBR switching) disproves the walked
-   anchors past it: they go, and no walk runs again; exact decoding re-indexes. */
+/* The first frame under the opening header that decodes at another size (implicit SBR switching) disproves the
+   header walk, once: no walk runs again. A decode uninterrupted from the start keeps its anchors up to the frame;
+   after a jump only the origin is certain, and the position is no longer exact. Exact decoding re-indexes. */
 void ampaac_adts_size_changed(ampaac_codec* aac) {
     ampaac_adts_header hdr;
 
-    if (aac->frameSize != aac->openFrameSize && ampaac_adts_parse(aac->au, ADTS_MIN_HEADER, &hdr)
+    if (!aac->walkDisproved && aac->frameSize != aac->openFrameSize && ampaac_adts_parse(aac->au, ADTS_MIN_HEADER, &hdr)
         && hdr.sfIndex == aac->adtsFirst.sfIndex && hdr.profile == aac->adtsFirst.profile) {
-        while (aac->indexLen > 1 && last_anchor(aac)->offset > aac->reader.pos - hdr.frameLength) {
+        aac->exact = aac->exact && aac->fromStart;
+        while (aac->indexLen > 1 && (!aac->exact || last_anchor(aac)->offset > aac->reader.pos - hdr.frameLength)) {
             aac->indexLen--;
         }
         aac->walkDisproved = 1;
