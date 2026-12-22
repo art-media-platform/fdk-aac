@@ -508,7 +508,6 @@ FMOD_RESULT ampaac_mp4_open(ampaac_codec* aac) {
         parse_itunsmpb(moov.data, moov.size, mp4);
     }
     aac->container = AMPAAC_MP4;
-    mp4->next      = 0;
     return FMOD_OK;
 }
 

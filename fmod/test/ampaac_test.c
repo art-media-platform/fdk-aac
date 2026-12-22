@@ -1507,6 +1507,29 @@ static void test_length_estimate(void) {
         free(whole.pcm);
     }
     free(data);
+
+    /* 20,000 frames of two raw blocks (the silence payload twice): past the 128 KiB walk, each frame holds 2048 samples. */
+    size = 20000 * 19;
+    data = (unsigned char*)malloc(size);
+    for (at = 0; at < size; at += 19) {
+        memcpy(data + at, "\xFF\xF9\x50\xA0\x02\x60\x01", 7);
+        memcpy(data + at + 7, silence.data + 7, 6);
+        memcpy(data + at + 13, silence.data + 7, 6);
+    }
+    res = decode_blob(data, size, 1 << 16, &whole);
+    fake_file_init(&file, data, size);
+    if (res == FMOD_OK && open_file(&file, 0) == FMOD_OK) {
+        long long truth = frames_to_ms(whole.frames, 44100);
+        CHECK(100 * llabs((long long)file.lengthTagMs - truth) < truth,
+              "two-block ADTS: length tag at open %u ms, decoded %lld ms (want within 1 %%)", file.lengthTagMs, truth);
+        close_file(&file);
+    }
+    CHECK(res == FMOD_OK && whole.frames > 20000 * 2000, "two-block ADTS: %d, %u frames (want 2048 per frame)", res,
+          whole.frames);
+    if (res == FMOD_OK) {
+        free(whole.pcm);
+    }
+    free(data);
     free(silence.data);
     free(tone.data);
     CHECK(fake_live_allocations() == 0, "length estimate: %ld allocations leaked", fake_live_allocations());

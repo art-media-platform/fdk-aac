@@ -163,7 +163,7 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     int                  endIsEOF = rd->atEnd && rd->fault == FMOD_OK;
     long                 found = find_sync(head, avail, endIsEOF);
     unsigned int         at;
-    unsigned int         frames = 0;
+    unsigned int         frames = 1;
     ampaac_adts_header   hdr;
 
     if (found < 0) {   /* no chain: not established as ADTS */
@@ -173,8 +173,8 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     /* Mean frame size over the head window seeds the length estimate until the index outgrows it. */
     at = (unsigned int)found;
     ampaac_adts_parse(head + at, avail - at, &aac->adtsFirst);
-    while (at + ADTS_MIN_HEADER <= avail && ampaac_adts_parse(head + at, avail - at, &hdr)
-           && at + hdr.frameLength <= avail) {
+    at += aac->adtsFirst.frameLength;
+    while (ampaac_adts_parse(head + at, avail - at, &hdr) && at + hdr.frameLength <= avail) {
         frames++;
         at += hdr.frameLength;
     }
@@ -220,13 +220,10 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
 
             avail = ampaac_reader_peek(rd, hdr.frameLength + ADTS_MIN_HEADER, &p);
             if (avail >= hdr.frameLength) {
-                int nextOK   = avail >= hdr.frameLength + ADTS_MIN_HEADER
-                            && ampaac_adts_parse(p + hdr.frameLength, avail - hdr.frameLength, &next);
                 int endsHere = avail < hdr.frameLength + ADTS_MIN_HEADER && rd->atEnd;
 
-                /* In sync, a frame is taken on its own header (trailing tags do not cost the last frame);
-                   after a resync, the next header has to confirm it. */
-                if (aac->exact || nextOK || endsHere) {
+                /* An estimated position needs a confirming header or EOF. */
+                if (aac->exact || endsHere || ampaac_adts_parse(p + hdr.frameLength, avail - hdr.frameLength, &next)) {
                     memcpy(aac->au, p, hdr.frameLength);
                     *auLen = hdr.frameLength;
                     aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;
@@ -320,8 +317,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
     index_append(aac, at.offset, at.pcm);
 }
 
-/* The open walks the first AMPAAC_OPEN_WALK bytes (FMOD_ACCURATETIME: the whole stream) for the length estimate; the
-   probe's 8 KB put a quiet VBR opening 40 % long. A stream without a size (live) delivers them only in real time. */
+/* Skip the walk on unsized streams because live data arrives in real time. */
 void ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode) {
     /* The first frame is an exact anchor before anything decodes: FMOD seeks to 0 right after open. */
     aac->index[0].offset  = aac->dataStart;
@@ -329,6 +325,7 @@ void ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode) {
     aac->indexLen         = 1;
     aac->indexStride      = INDEX_STRIDE;
     aac->framesSinceIndex = 1;
+    aac->pcmPerFrame      = (unsigned int)aac->frameSize * aac->adtsFirst.rawBlocks;
     if (aac->reader.size == AMPAAC_UNKNOWN) {
         return;
     }

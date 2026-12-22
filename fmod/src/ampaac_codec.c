@@ -623,7 +623,6 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     if (res != FMOD_OK) {
         return fail_open(state, res);
     }
-    aac->pcmPerFrame = (unsigned int)aac->frameSize;
     /* fdk's output trails the reference decoder model by outputDelay (filterbank delay plus the limiter's
        lookahead): 1685 samples for AAC-LC at 44.1 kHz, 3730 for HE-AAC at 48 kHz. The lead trims it (and
        the container's priming) so output lines up with the encoder's input; the drain restores the tail. */
@@ -644,8 +643,7 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     if (res != FMOD_OK) {
         return fail_open(state, res);
     }
-    aac->decodedPcm = 0;
-    aac->exact      = 1;
+    aac->exact = 1;
     restart_decode(aac);
     aac->discard = aac->leadPcm;
 
