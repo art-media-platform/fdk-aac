@@ -215,7 +215,7 @@ An optional companion library keeps encoder code out of playback-only builds and
 
 Start with mono/stereo AAC-LC at the capture rate, normally 44.1 or 48 kHz. LC uses 1,024 input frames per packet (23.2 or 21.3 ms respectively); that packet duration excludes encoder delay, FMOD buffering and queue latency. HE-AAC and HE-AACv2 are available for lower bitrates; the encoder's AOT switch does not support xHE-AAC/USAC. Afterburner trades CPU for quality; choose it from measurements on the slowest supported device. FMOD's float PCM must be checked for nonfinite values, scaled and clipped to the library's signed integer range, with explicit channel ordering. A capture-rate or channel-layout change needs resampling/remapping or a new encoded segment, rather than changing an established file's format silently. These are implementation choices, not measured encoder performance claims.
 
-ADTS output is the smaller first implementation for streaming or `.aac` recordings, but it cannot preserve exact priming and padding. For sample-aligned recordings, request raw access units plus the AudioSpecificConfig and add an MP4/M4A muxer. FDK generates AAC packets, not MP4 files; this repository's MP4 reader is not a muxer. Track the input-frame total and the encoder's delay fields, finish partial input, drain until `AACENC_ENCODE_EOF`, and write matching gapless metadata. The encoder and its [API documentation](../libAACenc/include/aacenc_lib.h) provide the packet and delay information.
+ADTS output is the smaller first implementation for streaming or `.aac` recordings, but it cannot preserve exact priming and padding. For sample-aligned recordings, request raw access units plus the AudioSpecificConfig and add an MP4/M4A muxer. FDK generates AAC packets, not MP4 files; this repository's MP4 reader is not a muxer. Track the input-frame total and the encoder's delay fields, finish partial input, drain until `AACENC_ENCODE_EOF`, and write matching gapless metadata. The encoder and its [API documentation](../cpp/libAACenc/include/aacenc_lib.h) provide the packet and delay information.
 
 Acceptance should cover encode/decode round trips, channel order, clipping, variable input block sizes, exact M4A presentation length, ADTS output, partial-final-frame draining, concurrent playback, queue overflow, cancellation and device format changes. Measure worker CPU, queue occupancy, memory, added library size and mixer callback time on target devices. Adding a PCM capture/worker with ADTS output is a moderate extension; reliable M4A output adds muxing and gapless accounting. The recommendation is an optional AAC-LC encoder with native capture, then M4A support when sample-aligned recording is required. Encoding is assessed here and is not implemented by the decoder build.
 
@@ -238,9 +238,9 @@ license in [`../NOTICE`](../NOTICE). A product that ships a binary built here ta
 `NOTICE` §2 requires a modified version to carry prominent notices of its changes and their dates.
 
 - **2026-09-27** — `fmod/` added: the FMOD codec plugin, its build, tests and fixtures. The plugin compiles
-  the decoder modules (`libAACdec`, `libArithCoding`, `libDRCdec`, `libFDK`, `libMpegTPDec`, `libPCMutils`,
+  the decoder modules under `cpp/` (`libAACdec`, `libArithCoding`, `libDRCdec`, `libFDK`, `libMpegTPDec`, `libPCMutils`,
   `libSACdec`, `libSBRdec`, `libSYS`) with the library's own `SUPPRESS_BUILD_DATE_INFO` switch defined.
-- **2026-12-22** — `libMpegTPDec/src/tpdec_lib.cpp`: in an ADTS frame of several raw data blocks, the bits
+- **2026-12-22** — `cpp/libMpegTPDec/src/tpdec_lib.cpp` ([PR #188](https://github.com/mstorsjo/fdk-aac/pull/188)): in an ADTS frame of several raw data blocks, the bits
   already used count from the frame's start, not from the current block's. The decoder no longer waits for
   the next frame before decoding a frame's last block, so a stream's final block decodes.
 

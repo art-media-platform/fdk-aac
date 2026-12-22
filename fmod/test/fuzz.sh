@@ -39,10 +39,10 @@ mkdir -p /build && cd /build
 SAN='-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -g -O2'
 SAN_C=\"\$SAN -fsanitize=unsigned-integer-overflow\"
 SAN_CXX=\"\$SAN -fno-sanitize=shift-base\"
-INC='-I/src/fmod/src -I/src/fmod/test -I/fmod-inc -I/src/libAACdec/include -I/src/libSYS/include'
-FDK_INC=\$(for m in libAACdec libArithCoding libDRCdec libFDK libMpegTPDec libPCMutils libSACdec libSBRdec libSYS; do printf -- '-I/src/%s/include ' \$m; done)
-for f in /src/libAACdec/src/*.cpp /src/libArithCoding/src/*.cpp /src/libDRCdec/src/*.cpp /src/libFDK/src/*.cpp \
-         /src/libMpegTPDec/src/*.cpp /src/libPCMutils/src/*.cpp /src/libSACdec/src/*.cpp /src/libSBRdec/src/*.cpp /src/libSYS/src/*.cpp; do
+INC='-I/src/fmod/src -I/src/fmod/test -I/fmod-inc -I/src/cpp/libAACdec/include -I/src/cpp/libSYS/include'
+FDK_INC=\$(for m in libAACdec libArithCoding libDRCdec libFDK libMpegTPDec libPCMutils libSACdec libSBRdec libSYS; do printf -- '-I/src/cpp/%s/include ' \$m; done)
+for f in /src/cpp/libAACdec/src/*.cpp /src/cpp/libArithCoding/src/*.cpp /src/cpp/libDRCdec/src/*.cpp /src/cpp/libFDK/src/*.cpp \
+         /src/cpp/libMpegTPDec/src/*.cpp /src/cpp/libPCMutils/src/*.cpp /src/cpp/libSACdec/src/*.cpp /src/cpp/libSBRdec/src/*.cpp /src/cpp/libSYS/src/*.cpp; do
     clang++ \$SAN_CXX -fno-exceptions -fno-rtti -w \$FDK_INC -c \"\$f\" -o \"\$(basename \"\$f\" .cpp).o\" &
     while [ \$(jobs -r | wc -l) -ge \$(nproc) ]; do sleep 0.1; done
 done

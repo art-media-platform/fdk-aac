@@ -92,7 +92,7 @@ set(CMAKE_CXX_VISIBILITY_PRESET      hidden)
 
 # --- fdk-aac decoder --------------------------------------------------------
 #
-# The decoder modules, globbed per directory (non-recursive: libFDK/src/arm etc. are #included, not
+# The decoder modules, globbed per directory (non-recursive: cpp/libFDK/src/arm etc. are #included, not
 # compiled). Upstream's lists name the same files; a new decoder directory would show up as link errors.
 
 set(FDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
@@ -110,6 +110,7 @@ if(NOT MSVC)
 endif()
 set(FDK_DECODER_MODULES
     libAACdec libArithCoding libDRCdec libFDK libMpegTPDec libPCMutils libSACdec libSBRdec libSYS)
+list(TRANSFORM FDK_DECODER_MODULES PREPEND "cpp/")
 
 set(FDK_DECODER_SOURCES)
 set(FDK_DECODER_INCLUDES)
@@ -160,8 +161,8 @@ function(ampaac_configure target)
     target_include_directories(${target} PRIVATE
         src
         "${FMOD_API_INC}"
-        "${FDK_ROOT}/libAACdec/include"
-        "${FDK_ROOT}/libSYS/include")
+        "${FDK_ROOT}/cpp/libAACdec/include"
+        "${FDK_ROOT}/cpp/libSYS/include")
     target_compile_definitions(${target} PRIVATE AMPAAC_SOURCE_REV="${AMPAAC_SOURCE_REV}"
         $<$<BOOL:${AMPAAC_SPIKE}>:AMPAAC_SPIKE>)
     if(NOT MSVC)
