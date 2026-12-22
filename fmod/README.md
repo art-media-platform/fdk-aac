@@ -99,8 +99,7 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
 - **Memory:** the codec's state and tables come from FMOD's allocator; fdk's decoder calls `calloc`.
   The reader and PCM carry are reused across reads. ADTS keeps at most 4,096 seek anchors (32 KiB);
   MP4 retains its `moov` (at most 32 MiB) and four bytes per access-unit offset (at most 32 MiB).
-- **Stack:** a decode peaks near 50 KB of stack (`make test` measures it over the nine mono and stereo fixtures
-  and a 3- and a 5-channel one: 49,768 bytes on arm64, 49,848 on x86_64; fdk's frame decoder alone takes 35.9 KB).
+- **Stack:** A decode peaks near 50 KB on arm64 and x86_64. `make test` enforces a 64 KiB limit outside ASan.
   FMOD's default STREAM (96 KiB) and NONBLOCKING (112 KiB) thread stacks hold that with under 2× headroom on
   STREAM; raise both with `FMOD_Thread_SetAttributes` before the first System is created (192 KiB leaves 3.9×).
 

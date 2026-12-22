@@ -273,7 +273,6 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
     unsigned int uniform = be32(stsz->data + 4);
     unsigned int count = be32(stsz->data + 8);
     unsigned int chunkBytes = co64 ? 8 : 4;
-    unsigned int sample = 0;
     unsigned int run;
 
     if (count == 0 || count > SAMPLE_CAP || runs == 0 || chunks == 0
@@ -319,19 +318,17 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
                                              : be32(stco->data + 8 + (chunk - 1) * 4);
             unsigned int       n;
             for (n = 0; n < perChunk; n++) {
-                unsigned int size = uniform ? uniform : be32(mp4->sizes + sample * 4);
+                unsigned int size = uniform ? uniform : be32(mp4->sizes + mp4->samples * 4);
                 if (size == 0 || size > AMPAAC_MAX_AU || offset > AMPAAC_UNKNOWN - size
                     || (aac->reader.size != AMPAAC_UNKNOWN && offset + size > aac->reader.size)) {
-                    mp4->samples = sample;   /* stop at the first unusable sample (truncated file) */
-                    return sample > 0;
+                    return mp4->samples > 0;   /* stop at the first unusable sample (truncated file) */
                 }
-                mp4->offsets[sample++] = (unsigned int)offset;
+                mp4->offsets[mp4->samples++] = (unsigned int)offset;
                 aac->payloadBytes += size;
                 offset += size;
             }
         }
     }
-    mp4->samples = sample;
     return 1;
 }
 

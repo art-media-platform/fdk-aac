@@ -122,7 +122,6 @@ static void report_length(FMOD_SOUND* sound, const char* when) {
     FMOD_TAG     tag;
     p_FMOD_Sound_GetLength(sound, &pcm, FMOD_TIMEUNIT_PCM);
     p_FMOD_Sound_GetLength(sound, &ms, FMOD_TIMEUNIT_MS);
-    /* The codec's length estimate for a stream FMOD reports as unknown length. */
     if (p_FMOD_Sound_GetTag(sound, "AMP_AAC_LENGTH_MS", 0, &tag) == FMOD_OK && tag.datalen == sizeof(tagMs)) {
         memcpy(&tagMs, tag.data, sizeof(tagMs));
     }

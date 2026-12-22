@@ -27,8 +27,7 @@
 #define AMPAAC_BOX_LIMIT     64u       /* MP4: top-level boxes walked looking for moov (files have a handful) */
 #define AMPAAC_STARTUP_DROP  8u        /* frames at another rate a restarted decoder may drop (SBR start-up) */
 #define AMPAAC_CONCEAL_LIMIT_MS 10000u /* ADTS of unknown size: consecutive concealed output that ends it */
-#define AMP_AAC_LENGTH_TAG   "AMP_AAC_LENGTH_MS"   /* FMOD_TAGTYPE_USER, INT: length estimate for a stream
-                                                    FMOD reports as unknown length */
+#define AMP_AAC_LENGTH_TAG   "AMP_AAC_LENGTH_MS"   /* FMOD_TAGTYPE_USER, INT: duration in ms on the opening-rate timeline */
 #define AMP_AAC_PROFILE_TAG  "AMP_AAC_PROFILE"     /* FMOD_TAGTYPE_USER, STRING: AAC-LC, HE-AAC, HE-AACv2, xHE-AAC or AAC */
 #define AMP_AAC_BITRATE_TAG  "AMP_AAC_BITRATE_BPS" /* FMOD_TAGTYPE_USER, INT: mean bits/s of the access units alone */
 #define AMPAAC_UNKNOWN       0xFFFFFFFFu
