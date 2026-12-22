@@ -243,14 +243,13 @@ static void publish_bitrate(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
 }
 
 static FMOD_RESULT feed_next_au(ampaac_codec* aac) {
-    unsigned int auLen = 0;
+    unsigned int auLen;
     FMOD_RESULT  res = aac->container == AMPAAC_MP4 ? ampaac_mp4_next(aac, &auLen) : ampaac_adts_next(aac, &auLen);
 
     if (res == FMOD_OK) {
         UCHAR* ptr   = aac->au;
-        UINT   size  = auLen;
         UINT   valid = auLen;
-        aacDecoder_Fill(aac->decoder, &ptr, &size, &valid);
+        aacDecoder_Fill(aac->decoder, &ptr, &auLen, &valid);
     }
     return res;
 }
@@ -747,7 +746,6 @@ static FMOD_RESULT F_CALL codec_setposition(FMOD_CODEC_STATE* state, int subsoun
         ampaac_format primed;
         int           exact = aac->exact;
         aacDecoder_Close(aac->decoder);
-        aac->decoder = 0;
         res = open_container_decoder(aac);
         if (res == FMOD_OK) {
             aac->exact = 0;   /* require a confirming ADTS header or EOF while re-priming */

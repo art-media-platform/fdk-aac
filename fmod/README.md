@@ -42,7 +42,7 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   transport fault in the walk ends the open. A stream that ends inside them tags their count, unless its sampling
   rate or profile changes on the way (the walk stops there); a longer one tags a running estimate from the mean
   frame size of the frames known so far. A 90 s VBR speech file with a quiet opening estimates 97 s at open (the
-  probe's 8 KB alone gave 126 s). A decode from the start to the end tags the decoded total; an end reached after
+  first 8 KB alone gave 126 s). A decode from the start to the end tags the decoded total; an end reached after
   an estimated seek replaces only an estimate. A stream without a size gets no walk and no estimate. The walk
   needs a server with Range support: it reads past what FMOD can rewind without one, and the rewind that follows
   is a seek. Measured on FMOD 2.03.14: a sized ADTS stream from a server that does not advertise `Accept-Ranges`
@@ -85,7 +85,7 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   ends the open as it is, and any other file error answers `FMOD_ERR_FORMAT`, which FMOD's codec API treats
   as "not this format": it tries its next codec, which may still read the stream its own way. Measured (FMOD
   2.03.14, network timeout 3 s): FMOD's next codec meets the same stall, so answering `FMOD_ERR_FORMAT` for a
-  stall inside the first 8 KB failed the open after two timeouts instead of one, with the same final result. A
+  stall inside the probe failed the open after two timeouts instead of one, with the same final result. A
   fault while reading through an ID3v2 tag's body answers `FMOD_ERR_FORMAT` as well: FMOD's MPEG codec skips a
   tag with a hard seek, a new request. A fault at or past the last tag's end passes through, since that codec
   requests the same bytes. Every failed read is first retried once, at once, from the same offset (on a
@@ -130,7 +130,7 @@ MPEG 2400. Priority 1000 places ampaac after WAV (measured: between 500 and 700)
 codecs, which cannot netstream AAC. Formats tried after ampaac pay its probe: an MP3 open over HTTP made 6
 requests instead of 4. FMOD then rewinds the stream for its next codec. A server without Range support is
 rewound only inside the sound's file buffer (`FMOD_CREATESOUNDEXINFO::filebuffersize`, 2 KiB by default), and
-ampaac reads through up to 4 ID3v2 tags (up to 256 KiB each), then up to 8 KiB, before it rejects a stream:
+ampaac reads through up to 4 ID3v2 tags (up to 256 KiB each), then up to 16 KiB, before it rejects a stream:
 unhinted, an MP3 from a server without Range failed to open, live or sized (`FMOD_ERR_FILE_COULDNOTSEEK`). Hint
 the codec for content you know is not AAC (`FMOD_CREATESOUNDEXINFO::suggestedsoundtype`, e.g.
 `FMOD_SOUND_TYPE_MPEG`): FMOD tries it
@@ -243,5 +243,4 @@ license in [`../NOTICE`](../NOTICE). A product that ships a binary built here ta
   already used count from the frame's start, not from the current block's. The decoder no longer waits for
   the next frame before decoding a frame's last block, so a stream's final block decodes.
 
-Each change to a file of the FDK AAC Codec gets a dated entry here and a dated notice at the changed site, as §2
-requires.
+This fork records each FDK change here and dates the notice at the changed site.

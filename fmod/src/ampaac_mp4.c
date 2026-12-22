@@ -308,18 +308,18 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
         return 0;
     }
     aac->payloadBytes = 0;
-    for (run = 0; run < runs && sample < count; run++) {
+    for (run = 0; run < runs; run++) {
         const unsigned char* r = stsc->data + 8 + run * 12;
         unsigned int first = be32(r);
         unsigned int perChunk = be32(r + 4);
         unsigned int last = run + 1 < runs ? be32(r + 12) - 1 : chunks;
         unsigned int chunk;
 
-        for (chunk = first; chunk <= last && sample < count; chunk++) {
+        for (chunk = first; chunk <= last; chunk++) {
             unsigned long long offset = co64 ? be64(stco->data + 8 + (chunk - 1) * 8)
                                              : be32(stco->data + 8 + (chunk - 1) * 4);
             unsigned int       n;
-            for (n = 0; n < perChunk && sample < count; n++) {
+            for (n = 0; n < perChunk; n++) {
                 unsigned int size = uniform ? uniform : be32(mp4->sizes + sample * 4);
                 if (size == 0 || size > AMPAAC_MAX_AU || offset > AMPAAC_UNKNOWN - size
                     || (aac->reader.size != AMPAAC_UNKNOWN && offset + size > aac->reader.size)) {
@@ -333,7 +333,7 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
         }
     }
     mp4->samples = sample;
-    return sample > 0;
+    return 1;
 }
 
 static int parse_track(ampaac_codec* aac, const box* trak) {

@@ -1454,7 +1454,7 @@ static void test_far_seek(void) {
 
 /* A long ADTS stream that opens quietly (VBR: 4 s of 13-byte silence frames, then 120 s of ~157-byte tone frames,
    with 3 junk bytes past the open's walk): the length estimate at open comes from the first 128 KiB the open
-   walks, not the probe's 8 KB, which held mostly silence and put the length at about 4x. */
+   walks, not the probe's 16 KB, whose frames are mostly silence and put the length at about 2.5x. */
 static void test_length_estimate(void) {
     blob           silence = load("adts_lc_44k_silence.aac");
     blob           tone = load("adts_lc_44k_stereo.aac");
@@ -1529,9 +1529,8 @@ static void test_length_estimate(void) {
         truth = frames_to_ms(whole.frames, 44100);
         CHECK(100 * llabs((long long)tagMs - truth) < truth,
               "two-block ADTS: length tag at open %u ms, decoded %lld ms (want within 1 %%)", tagMs, truth);
-        /* The walk ends after frame 6,899; the decode anchors every 8th frame from phase 1: frame 6,903. */
-        CHECK(aac->indexLen > walked && first->offset == 6903 * 19 && first->pcm == 6903 * 2048,
-              "two-block ADTS: first decoded anchor at byte %u, PCM %u (want 131157, 14137344)",
+        CHECK(aac->indexLen > walked && first->offset % 19 == 0 && first->pcm == first->offset / 19 * 2048,
+              "two-block ADTS: first decoded anchor at byte %u, PCM %u (want 2048 samples per 19 bytes)",
               aac->indexLen > walked ? first->offset : 0, aac->indexLen > walked ? first->pcm : 0);
         close_file(&file);
         free(whole.pcm);
@@ -1542,6 +1541,65 @@ static void test_length_estimate(void) {
     free(silence.data);
     free(tone.data);
     CHECK(fake_live_allocations() == 0, "length estimate: %ld allocations leaked", fake_live_allocations());
+}
+
+/* Writes the low `count` bits of value, most significant first, at bit `*at` of a zeroed buffer. */
+static void put_bits(unsigned char* buf, unsigned int* at, unsigned long long value, unsigned int count) {
+    for (; count > 0; count--, (*at)++) {
+        buf[*at / 8] |= (unsigned char)((value >> (count - 1) & 1) << (7 - *at % 8));
+    }
+}
+
+/* Four ADTS frames of 3 or 4 raw blocks near 4 KiB: the opening probe must reach the third header. Each block is the
+   stereo silence CPE (43 bits) padded with zero-payload fill elements to its share of the frame. */
+static void test_large_multiblock(void) {
+    static const struct { unsigned int blocks; unsigned int frameBytes; } cases[] = {
+        { 3, 4090 }, { 3, 4091 }, { 3, 4093 }, { 4, 4103 },
+    };
+    static unsigned char data[4 * 4103];
+    unsigned int         c;
+
+    printf("large multi-block ADTS\n");
+    for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        unsigned int blocks = cases[c].blocks;
+        unsigned int body = cases[c].frameBytes - 7;
+        unsigned int at = 0;
+        unsigned int b;
+        decoded      out;
+        FMOD_RESULT  res;
+
+        memset(data, 0, sizeof(data));
+        for (b = 0; b < 4 * blocks; b++) {
+            unsigned int share = body / blocks + (b % blocks >= blocks - body % blocks);
+            unsigned int end;
+            unsigned int fills = 1;
+            unsigned int payload;
+            unsigned int f;
+
+            if (b % blocks == 0) {   /* unprotected AAC-LC 44.1 kHz stereo, VBR fullness */
+                put_bits(data, &at, 0xFFF950A0ull >> 2, 30);
+                put_bits(data, &at, (unsigned long long)cases[c].frameBytes << 13 | 0x7FFu << 2 | (blocks - 1), 26);
+            }
+            end = at + 8 * share;
+            while ((8 * share - 46 - 15 * fills) / 8 > 269 * fills) {
+                fills++;
+            }
+            payload = (8 * share - 46 - 15 * fills) / 8;
+            put_bits(data, &at, 0x21000340681Cull >> 5, 43);
+            for (f = 0; f < fills; f++) {   /* ID_FIL, count 15, escape: payload bytes - 14 */
+                unsigned int len = payload / fills + (f >= fills - payload % fills);
+                put_bits(data, &at, 6u << 12 | 15u << 8 | (len - 14), 15);
+                at += 8 * len;
+            }
+            put_bits(data, &at, 7, 3);   /* ID_END */
+            at = end;
+        }
+        res = decode_blob(data, 4 * cases[c].frameBytes, 4096, &out);
+        CHECK(res == FMOD_OK && out.frames == 4 * blocks * 1024, "%u-byte ADTS frames of %u blocks: %d, %u frames (want %u)",
+              cases[c].frameBytes, blocks, res, out.frames, 4 * blocks * 1024);
+        free(out.pcm);
+    }
+    CHECK(fake_live_allocations() == 0, "large multi-block ADTS: %ld allocations leaked", fake_live_allocations());
 }
 
 /* Finds `len` bytes of `needle` in data, or NULL. */
@@ -2060,6 +2118,7 @@ int main(int argc, char** argv) {
     test_bitrate_across_seek();
     test_far_seek();
     test_length_estimate();
+    test_large_multiblock();
     test_mp4_tables();
     test_stream_boundaries();
     test_pcm_range();

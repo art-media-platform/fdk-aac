@@ -8,7 +8,7 @@
 #include "fmod.h"
 #include "aacdecoder_lib.h"
 
-#define AMPAAC_PROBE_BYTES   8192u     /* head window searched for an ADTS sync */
+#define AMPAAC_PROBE_BYTES   AMPAAC_READ_BUF   /* head window searched for an ADTS chain: 3 headers of frames to 8,188 bytes */
 #define AMPAAC_READ_BUF      16384u    /* reader read-ahead window */
 #define AMPAAC_READ_GRANULE  4096u     /* smallest FMOD file read */
 #define AMPAAC_MAX_AU        8192u     /* largest access unit fed to the decoder (ADTS frame_length < 8192) */
