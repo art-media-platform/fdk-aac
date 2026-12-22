@@ -243,5 +243,6 @@ license in [`../NOTICE`](../NOTICE). A product that ships a binary built here ta
 - **2026-12-22** — `cpp/libMpegTPDec/src/tpdec_lib.cpp` ([PR #188](https://github.com/mstorsjo/fdk-aac/pull/188)): in an ADTS frame of several raw data blocks, the bits
   already used count from the frame's start, not from the current block's. The decoder no longer waits for
   the next frame before decoding a frame's last block, so a stream's final block decodes.
+- **2026-12-22** — `check-archive.sh`: the release-archive check skips `fmod/`, which the autotools tarball does not ship.
 
 This fork records each FDK change here and dates the notice at the changed site.

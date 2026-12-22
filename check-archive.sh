@@ -25,7 +25,7 @@ mv unpack/fdk-aac-* autotools
 rmdir unpack
 
 cd git
-find . | sed 's/^..//' | sort | grep -v '^\.git' | grep -v '\.gitkeep' | grep -v '^m4' | grep -v '^check-.*\.sh$' > ../git-listing.txt
+find . | sed 's/^..//' | sort | grep -v '^\.git' | grep -v '\.gitkeep' | grep -v '^m4' | grep -v '^check-.*\.sh$' | grep -v '^fmod' > ../git-listing.txt
 cd ../autotools
 find . | sed 's/^..//' | sort | grep -v '^m4' | grep -v -E '^(aclocal.m4|compile|depcomp|install-sh|ltmain.sh|Makefile.in|missing)$' | grep -v -E '^config(.guess|.sub|ure)$' > ../autotools-listing.txt
 cd ..
