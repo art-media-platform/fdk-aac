@@ -210,7 +210,8 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
                 int endsHere = avail < hdr.frameLength + ADTS_MIN_HEADER && rd->atEnd;
 
                 /* An estimated position needs a confirming header or EOF. */
-                if (aac->exact || endsHere || ampaac_adts_parse(p + hdr.frameLength, avail - hdr.frameLength, &next)) {
+                if (aac->exact || endsHere || ampaac_adts_parse(p + hdr.frameLength, avail - hdr.frameLength, &next)
+                    || (avail >= hdr.frameLength + 3 && memcmp(p + hdr.frameLength, "ID3", 3) == 0)) {
                     memcpy(aac->au, p, hdr.frameLength);
                     *auLen = hdr.frameLength;
                     aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;

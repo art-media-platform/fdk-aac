@@ -465,6 +465,23 @@ static void test_fixture(const fixture* fx) {
         res = decode_blob(cut, src.size + junk, 4096, &icy);
         CHECK(res == FMOD_OK && icy.frames == whole.frames, "ID3-prefixed decode %d, %u frames (want %u)", res, icy.frames, whole.frames);
         free(icy.pcm);
+
+        /* The same tag between joined copies: the frame ahead of each tag decodes. */
+        {
+            unsigned char* joined = (unsigned char*)malloc(3 * src.size + 2 * junk);
+
+            for (n = 0; n < 3; n++) {
+                memcpy(joined + n * (src.size + junk), src.data, src.size);
+                if (n < 2) {
+                    memcpy(joined + n * (src.size + junk) + src.size, cut, junk);
+                }
+            }
+            res = decode_blob(joined, 3 * src.size + 2 * junk, 4096, &icy);
+            CHECK(res == FMOD_OK && icy.frames == 3 * whole.frames, "ID3-joined decode %d, %u frames (want %u)", res, icy.frames,
+                  3 * whole.frames);
+            free(icy.pcm);
+            free(joined);
+        }
         free(cut);
     }
 
