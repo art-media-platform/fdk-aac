@@ -326,14 +326,9 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
 
         err = aacDecoder_DecodeFrame(aac->decoder, aac->pcm, AMPAAC_PCM_CAP, flags);
 
-        if (err == AAC_DEC_NOT_ENOUGH_BITS && !conceal) {
-            FMOD_RESULT res;
+        if (err == AAC_DEC_NOT_ENOUGH_BITS && !conceal && !aac->exhausted) {
+            FMOD_RESULT res = feed_next_au(aac);
 
-            if (aac->exhausted) {
-                aac->drainLeft = 0;
-                continue;
-            }
-            res = feed_next_au(aac);
             if (res == FMOD_ERR_FILE_EOF) {
                 aac->exhausted = 1;
                 aac->drainLeft = aac->decoderDelay;
