@@ -238,6 +238,21 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
     }
 }
 
+/* A frame under the opening header that decodes at another size (implicit SBR switching) disproves the walked
+   anchors past it: they go, and no walk runs again; exact decoding re-indexes. */
+void ampaac_adts_size_changed(ampaac_codec* aac) {
+    ampaac_adts_header hdr;
+
+    if (aac->frameSize != aac->openFrameSize && ampaac_adts_parse(aac->au, ADTS_MIN_HEADER, &hdr)
+        && hdr.sfIndex == aac->adtsFirst.sfIndex && hdr.profile == aac->adtsFirst.profile) {
+        while (aac->indexLen > 1 && last_anchor(aac)->offset > aac->reader.pos - hdr.frameLength) {
+            aac->indexLen--;
+        }
+        aac->walkDisproved = 1;
+        aac->lengthFinal   = aac->lengthExact;
+    }
+}
+
 /*
  * Walks frame headers from the last anchor toward `target` without decoding, adding anchors. Stops at the
  * frame that holds `target`, at the end of the stream, where the chain breaks, after `maxBytes`, or when
@@ -359,7 +374,7 @@ FMOD_RESULT ampaac_adts_seek(ampaac_codec* aac, unsigned int targetPcm) {
     FMOD_RESULT               res;
 
     last = last_anchor(aac);
-    if (start >= (unsigned long long)last->pcm + aac->pcmPerFrame
+    if (!aac->walkDisproved && start >= (unsigned long long)last->pcm + aac->pcmPerFrame
         && (unsigned long long)(start - last->pcm) / aac->pcmPerFrame * mean_frame_bytes(aac) <= AMPAAC_READ_THROUGH) {
         /* The walk covers only bytes a netstream likely holds already (FMOD's ring is 256 KiB at AMP's stream
            buffer): one of its reads waits for bytes still arriving, which the time budget cannot cut short.

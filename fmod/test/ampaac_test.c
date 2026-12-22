@@ -1982,17 +1982,20 @@ static void test_stream_boundaries(void) {
                header walk, to the end or to a trailer, leaves a decoded length standing. */
             fake_file_init(&file, data, size);
             if (i == 1 && open_file(&file, 0) == FMOD_OK) {
-                short*       head = (short*)malloc((size_t)24000 * 2 * sizeof(short));
-                unsigned int partial = read_frames(&file, head, 24000);
+                short*       head = (short*)malloc((size_t)355000 * 2 * sizeof(short));
+                unsigned int partial = read_frames(&file, head, 355000);
                 FMOD_RESULT  step = seek_drain(&file, 192000, &pass);
                 unsigned int firstMs = file.lengthTagMs;
+                unsigned int left = pass.frames;
 
                 if (step == FMOD_OK) {
                     step = seek_drain(&file, 0, &pass);
                 }
-                CHECK(partial == 24000 && step == FMOD_OK && file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
-                      "%s ADTS: partial decode, seek, replay from 0: %d, length tag %u ms, then %u (want %u)", names[i],
-                      step, firstMs, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
+                CHECK(partial == 355000 && left == pass.frames - 192000 && step == FMOD_OK
+                          && file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
+                      "%s ADTS: decode into HE, seek back to 192000 (%u frames left, want %u), replay from 0: %d, length tag "
+                      "%u ms, then %u (want %u)", names[i], left, pass.frames - 192000, step, firstMs, file.lengthTagMs,
+                      frames_to_ms(pass.frames, pass.rate));
                 free(head);
                 close_file(&file);
             }
@@ -2001,14 +2004,18 @@ static void test_stream_boundaries(void) {
                 if (open_file(&file, 0) == FMOD_OK) {
                     FMOD_RESULT  step = read_all(&file, 4096, &pass);
                     unsigned int decodedMs = file.lengthTagMs;
+                    unsigned int total = pass.frames;
+                    int          rate = pass.rate;
 
                     free(pass.pcm);
                     if (step == FMOD_OK) {
-                        step = codec()->setposition(&file.state, 0, 342144, FMOD_TIMEUNIT_PCM);
+                        step = seek_drain(&file, 342144, &pass);
                     }
-                    CHECK(step == FMOD_OK && decodedMs == frames_to_ms(pass.frames, pass.rate) && file.lengthTagMs == decodedMs,
-                          "%s ADTS + %u-byte trailer: full decode %u ms (%u frames), then a seek to 342144: %d, length tag %u ms",
-                          names[i], n, decodedMs, pass.frames, step, file.lengthTagMs);
+                    CHECK(step == FMOD_OK && decodedMs == frames_to_ms(total, rate) && file.lengthTagMs == decodedMs
+                              && pass.frames == total - 342144,
+                          "%s ADTS + %u-byte trailer: full decode %u ms (%u frames), then a seek to 342144: %d, %u frames left "
+                          "(want %u), length tag %u ms",
+                          names[i], n, decodedMs, total, step, pass.frames, total - 342144, file.lengthTagMs);
                     close_file(&file);
                 }
             }

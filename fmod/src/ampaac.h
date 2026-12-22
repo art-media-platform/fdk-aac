@@ -157,6 +157,7 @@ typedef struct ampaac_codec {
     unsigned int          indexLen;
     unsigned int          indexStride;
     unsigned int          framesSinceIndex;
+    int                   walkDisproved; /* an opening header decoded at another frame size: no header walk */
 
     ampaac_mp4            mp4;
 
@@ -168,6 +169,7 @@ typedef struct ampaac_codec {
 FMOD_RESULT ampaac_adts_open(ampaac_codec* aac);
 /* Next access unit at the read position; returns FMOD_OK, FMOD_ERR_FILE_EOF at the end, or a file error. */
 FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen);
+void        ampaac_adts_size_changed(ampaac_codec* aac);
 FMOD_RESULT ampaac_adts_seek(ampaac_codec* aac, unsigned int targetPcm);
 void        ampaac_adts_estimate_length(ampaac_codec* aac);
 void        ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode);

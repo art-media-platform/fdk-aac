@@ -56,6 +56,8 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   (close for CBR, approximate for VBR), so a netstream's first request after the seek is for the target's
   bytes: a walk's read on a still-arriving stream would wait for them, and its budget cannot cut a read short.
   `FMOD_ACCURATETIME` indexes the stream as far as that walk reaches, and seeks inside it land exactly.
+  A frame that decodes at another size under the opening header (implicit SBR switching) drops the walked
+  positions past it and ends walking for the stream: later seeks use decoded positions or the estimate.
 - **Sample-rate changes** (implicit SBR found after open) arrive as FMOD's `Sample Rate Change` FLOAT tag.
 - **Netstreams** (measured on FMOD 2.03.14 against a Range server):
   - At open FMOD reads each file's tail: a Range from `floor((size − 128) / 2048) × 2048` to the end

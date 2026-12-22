@@ -393,6 +393,9 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                 }
                 aac->sampleRate = info->sampleRate;
                 aac->frameSize  = info->frameSize;
+                if (aac->container == AMPAAC_ADTS) {
+                    ampaac_adts_size_changed(aac);
+                }
             }
         }
         if (!concealed) {
