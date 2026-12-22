@@ -131,7 +131,9 @@ codecs, which cannot netstream AAC. Formats tried after ampaac pay its probe: an
 requests instead of 4. FMOD then rewinds the stream for its next codec. A server without Range support is
 rewound only inside the sound's file buffer (`FMOD_CREATESOUNDEXINFO::filebuffersize`, 2 KiB by default), and
 ampaac reads through up to 4 ID3v2 tags (up to 256 KiB each), then up to 16 KiB, before it rejects a stream:
-unhinted, an MP3 from a server without Range failed to open, live or sized (`FMOD_ERR_FILE_COULDNOTSEEK`). Hint
+unhinted, an MP3 from a server without Range failed to open, live or sized (`FMOD_ERR_FILE_COULDNOTSEEK`). The
+same 16 KiB bounds what opens as ADTS: three frame headers must fit in it from the first frame found, so a stream
+of multi-block frames over about 5.4 KB that starts mid-frame (an ICY capture) can fail to open. Hint
 the codec for content you know is not AAC (`FMOD_CREATESOUNDEXINFO::suggestedsoundtype`, e.g.
 `FMOD_SOUND_TYPE_MPEG`): FMOD tries it
 first, and an AAC stream hinted MPEG still opens through ampaac. A larger file buffer also opens the live MP3,

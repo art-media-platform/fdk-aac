@@ -291,8 +291,7 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
             unsigned int next = run + 1 < runs ? be32(r + 12) : chunks + 1;
             unsigned int perChunk = be32(r + 4);
 
-            if ((run == 0 && first != 1) || first == 0 || first > chunks || next <= first
-                || next > chunks + 1 || perChunk == 0 || be32(r + 8) != 1) {
+            if ((run == 0 && first != 1) || next <= first || next > chunks + 1 || perChunk == 0 || be32(r + 8) != 1) {
                 return 0;
             }
             mapped += (unsigned long long)(next - first) * perChunk;

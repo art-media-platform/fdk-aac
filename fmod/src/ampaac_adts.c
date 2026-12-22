@@ -35,8 +35,6 @@ static unsigned long long clock_ms(void) {
 }
 
 int ampaac_adts_parse(const unsigned char* p, unsigned int avail, ampaac_adts_header* hdr) {
-    unsigned int protectionAbsent;
-
     if (avail < ADTS_MIN_HEADER) {
         return 0;
     }
@@ -44,22 +42,14 @@ int ampaac_adts_parse(const unsigned char* p, unsigned int avail, ampaac_adts_he
     if (p[0] != 0xFF || (p[1] & 0xF6) != 0xF0) {
         return 0;
     }
-    protectionAbsent    = p[1] & 1;
     hdr->mpegId         = (p[1] >> 3) & 1;
     hdr->profile        = (p[2] >> 6) & 3;
     hdr->sfIndex        = (p[2] >> 2) & 0xF;
     hdr->channelConfig  = ((p[2] & 1) << 2) | (p[3] >> 6);
     hdr->frameLength    = ((unsigned int)(p[3] & 3) << 11) | ((unsigned int)p[4] << 3) | (p[5] >> 5);
     hdr->rawBlocks      = (p[6] & 3) + 1;
-    hdr->headerLength   = protectionAbsent ? 7 : 9;
-
-    if (hdr->sfIndex > 12) {
-        return 0;
-    }
-    if (hdr->frameLength <= hdr->headerLength) {
-        return 0;
-    }
-    return 1;
+    hdr->headerLength   = (p[1] & 1) ? 7 : 9;
+    return hdr->sfIndex <= 12 && hdr->frameLength > hdr->headerLength;
 }
 
 static int same_stream(const ampaac_adts_header* a, const ampaac_adts_header* b) {
@@ -159,28 +149,28 @@ static FMOD_RESULT resync(ampaac_codec* aac, unsigned int from) {
 FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     ampaac_reader*       rd = &aac->reader;
     const unsigned char* head;
-    unsigned int         avail = ampaac_reader_peek(rd, AMPAAC_PROBE_BYTES, &head);
+    unsigned int         avail = ampaac_reader_peek(rd, AMPAAC_READ_BUF, &head);
     int                  endIsEOF = rd->atEnd && rd->fault == FMOD_OK;
     long                 found = find_sync(head, avail, endIsEOF);
     unsigned int         at;
-    unsigned int         frames = 1;
     ampaac_adts_header   hdr;
 
     if (found < 0) {   /* no chain: not established as ADTS */
         return rd->fault != FMOD_OK ? ampaac_probe_fault(rd->fault) : FMOD_ERR_FORMAT;
     }
 
-    /* Mean frame size over the head window seeds the length estimate until the index outgrows it. */
+    /* Bytes per raw block over the head window seed the length estimate until the index outgrows it. */
     at = (unsigned int)found;
     ampaac_adts_parse(head + at, avail - at, &aac->adtsFirst);
+    aac->probeBlocks = (unsigned short)aac->adtsFirst.rawBlocks;
     at += aac->adtsFirst.frameLength;
     while (ampaac_adts_parse(head + at, avail - at, &hdr) && at + hdr.frameLength <= avail) {
-        frames++;
+        aac->probeBlocks = (unsigned short)(aac->probeBlocks + hdr.rawBlocks);
         at += hdr.frameLength;
     }
     aac->container      = AMPAAC_ADTS;
     aac->dataStart      = rd->pos + (unsigned int)found;
-    aac->meanFrameBytes = (at - (unsigned int)found) / frames;
+    aac->probeBytes     = (unsigned short)(at - (unsigned int)found);
     aac->index          = (ampaac_index_entry*)FMOD_CODEC_ALLOC(rd->codec, INDEX_CAP * sizeof(ampaac_index_entry), 16);
     if (!aac->index) {
         return FMOD_ERR_MEMORY;
@@ -336,15 +326,17 @@ void ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode) {
     }
 }
 
-/* Mean frame size over the exactly walked region once it holds enough frames, else the head window's. */
+/* Mean bytes per pcmPerFrame samples over the exactly walked region once it spans 64 such frames, else the head window's. */
 static unsigned int mean_frame_bytes(const ampaac_codec* aac) {
     const ampaac_index_entry* last = last_anchor(aac);
-    unsigned int              frames = last->pcm / aac->pcmPerFrame;
+    unsigned int              bytes = last->offset - aac->dataStart;
+    unsigned int              pcm = last->pcm;
 
-    if (frames >= 64) {
-        return (unsigned int)(((unsigned long long)(last->offset - aac->dataStart) + frames / 2) / frames);
+    if (pcm < 64u * aac->pcmPerFrame) {
+        bytes = aac->probeBytes;
+        pcm   = aac->probeBlocks * (unsigned int)aac->openFrameSize;
     }
-    return aac->meanFrameBytes;
+    return (unsigned int)(((unsigned long long)bytes * aac->pcmPerFrame + pcm / 2) / pcm);
 }
 
 void ampaac_adts_estimate_length(ampaac_codec* aac) {

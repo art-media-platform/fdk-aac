@@ -8,8 +8,7 @@
 #include "fmod.h"
 #include "aacdecoder_lib.h"
 
-#define AMPAAC_PROBE_BYTES   AMPAAC_READ_BUF   /* head window searched for an ADTS chain: 3 headers of frames to 8,188 bytes */
-#define AMPAAC_READ_BUF      16384u    /* reader read-ahead window */
+#define AMPAAC_READ_BUF      16384u    /* reader window fits three ADTS headers at offset 0 for frames up to 8,188 bytes */
 #define AMPAAC_READ_GRANULE  4096u     /* smallest FMOD file read */
 #define AMPAAC_MAX_AU        8192u     /* largest access unit fed to the decoder (ADTS frame_length < 8192) */
 #define AMPAAC_MAX_CHANNELS  8
@@ -153,7 +152,7 @@ typedef struct ampaac_codec {
     /* ADTS */
     unsigned int          dataStart;     /* file offset of the first frame */
     ampaac_adts_header    adtsFirst;     /* the first frame's header: a walk stops where the rate or profile changes */
-    unsigned int          meanFrameBytes;
+    unsigned short        probeBytes, probeBlocks;   /* bytes and raw blocks of the head window's frames: the length estimate's seed */
     unsigned int          pcmPerFrame;   /* output PCM frames per ADTS frame (frameSize * raw blocks) */
     ampaac_index_entry*   index;
     unsigned int          indexLen;

@@ -66,32 +66,29 @@ F_EXPORT FMOD_CODEC_DESCRIPTION* F_CALL FMODGetCodecDescription(void) {
 }
 #endif
 
-/* ID3v2 tags ahead of ADTS: skipped by their synchsafe size. Returns the count skipped; *tagsEnd is the offset past
-   the last one. */
-static int skip_id3v2(ampaac_reader* rd, unsigned int* tagsEnd) {
-    int tags;
+/* Skip leading ID3v2 tags by synchsafe size and return their expected end offset. */
+static unsigned int skip_id3v2(ampaac_reader* rd) {
+    unsigned int tagsEnd = rd->pos;
+    int          tags;
 
-    *tagsEnd = rd->pos;
     for (tags = 0; tags < 4; tags++) {
         const unsigned char* p;
         unsigned int         size;
 
-        if (ampaac_reader_peek(rd, 10, &p) < 10) {
-            return tags;
-        }
-        if (p[0] != 'I' || p[1] != 'D' || p[2] != '3' || p[3] == 0xFF || p[4] == 0xFF
+        if (ampaac_reader_peek(rd, 10, &p) < 10
+            || p[0] != 'I' || p[1] != 'D' || p[2] != '3' || p[3] == 0xFF || p[4] == 0xFF
             || ((p[6] | p[7] | p[8] | p[9]) & 0x80)) {
-            return tags;
+            return tagsEnd;
         }
         size = ((unsigned int)p[6] << 21) | ((unsigned int)p[7] << 14) | ((unsigned int)p[8] << 7) | p[9];
         size += 10;
         if (p[3] >= 4 && (p[5] & 0x10)) {
             size += 10;   /* footer */
         }
-        *tagsEnd = rd->pos + size;   /* tags lead the file: at most 4 × (2^28 + 20) bytes, no wrap */
+        tagsEnd = rd->pos + size;   /* tags lead the file: at most 4 × (2^28 + 20) bytes, no wrap */
         ampaac_reader_skip(rd, size);
     }
-    return tags;
+    return tagsEnd;
 }
 
 /* Formats FMOD's own codecs claim by magic; answering FORMAT at once spares the ADTS scan. */
@@ -559,7 +556,6 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     const CStreamInfo*   info;
     const char*          profile;
     unsigned int         tagEnd;
-    int                  tagged;
 
     (void)exinfo;
     aac = (ampaac_codec*)FMOD_CODEC_ALLOC(state, sizeof(ampaac_codec), 16);
@@ -578,7 +574,7 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
         }
     }
     ampaac_reader_init(&aac->reader, state);
-    tagged = skip_id3v2(&aac->reader, &tagEnd);
+    tagEnd = skip_id3v2(&aac->reader);
 
     /* Until the data shows ftyp or an ADTS chain it is not known to be AAC: FMOD's own codecs still get their
        turn after a file error here, not after a network one. A fault inside an ID3v2 tag answers FORMAT too:
@@ -586,8 +582,7 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
        fault at or past the last tag's end is the stream's own: that codec would request the same bytes. */
     avail = ampaac_reader_peek(&aac->reader, 12, &head);
     if (aac->reader.fault != FMOD_OK) {
-        int inTags = tagged && aac->reader.pos < tagEnd;   /* a read-through that failed stops short of the tag's end */
-        return fail_open(state, inTags ? FMOD_ERR_FORMAT : ampaac_probe_fault(aac->reader.fault));
+        return fail_open(state, aac->reader.pos < tagEnd ? FMOD_ERR_FORMAT : ampaac_probe_fault(aac->reader.fault));
     }
     if (foreign_magic(head, avail)) {
         return fail_open(state, FMOD_ERR_FORMAT);
@@ -713,12 +708,8 @@ static FMOD_RESULT F_CALL codec_read(FMOD_CODEC_STATE* state, void* buffer, unsi
 
     if (res == FMOD_ERR_FILE_EOF) {
         TRACE("read eof produced=%u decoded=%u", produced, aac->decodedPcm);
-        return produced > 0 ? FMOD_OK : FMOD_ERR_FILE_EOF;
     }
-    if (res != FMOD_OK && produced == 0) {
-        return res;
-    }
-    return FMOD_OK;
+    return produced ? FMOD_OK : res;
 }
 
 static FMOD_RESULT F_CALL codec_setposition(FMOD_CODEC_STATE* state, int subsound, unsigned int position, FMOD_TIMEUNIT unit) {

@@ -1550,8 +1550,38 @@ static void put_bits(unsigned char* buf, unsigned int* at, unsigned long long va
     }
 }
 
-/* Four ADTS frames of 3 or 4 raw blocks near 4 KiB: the opening probe must reach the third header. Each block is the
-   stereo silence CPE (43 bits) padded with zero-payload fill elements to its share of the frame. */
+/* Writes an unprotected AAC-LC 44.1 kHz stereo ADTS frame (VBR fullness) of `blocks` raw blocks into zeroed data. Each
+   block is the stereo silence CPE (43 bits) padded with zero-payload fill elements to its share of the frame. */
+static void put_silent_frame(unsigned char* data, unsigned int frameBytes, unsigned int blocks) {
+    unsigned int body = frameBytes - 7;
+    unsigned int at = 0;
+    unsigned int b;
+
+    put_bits(data, &at, 0xFFF950A0ull >> 2, 30);
+    put_bits(data, &at, (unsigned long long)frameBytes << 13 | 0x7FFu << 2 | (blocks - 1), 26);
+    for (b = 0; b < blocks; b++) {
+        unsigned int share = body / blocks + (b >= blocks - body % blocks);
+        unsigned int end = at + 8 * share;
+        unsigned int fills = 1;
+        unsigned int payload;
+        unsigned int f;
+
+        while ((8 * share - 46 - 15 * fills) / 8 > 269 * fills) {
+            fills++;
+        }
+        payload = (8 * share - 46 - 15 * fills) / 8;
+        put_bits(data, &at, 0x21000340681Cull >> 5, 43);
+        for (f = 0; f < fills; f++) {   /* ID_FIL, count 15, escape: payload bytes - 14 */
+            unsigned int len = payload / fills + (f >= fills - payload % fills);
+            put_bits(data, &at, 6u << 12 | 15u << 8 | (len - 14), 15);
+            at += 8 * len;
+        }
+        put_bits(data, &at, 7, 3);   /* ID_END */
+        at = end;
+    }
+}
+
+/* Four ADTS frames of 3 or 4 raw blocks near 4 KiB: the opening probe must reach the third header. */
 static void test_large_multiblock(void) {
     static const struct { unsigned int blocks; unsigned int frameBytes; } cases[] = {
         { 3, 4090 }, { 3, 4091 }, { 3, 4093 }, { 4, 4103 },
@@ -1562,37 +1592,13 @@ static void test_large_multiblock(void) {
     printf("large multi-block ADTS\n");
     for (c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
         unsigned int blocks = cases[c].blocks;
-        unsigned int body = cases[c].frameBytes - 7;
-        unsigned int at = 0;
-        unsigned int b;
+        unsigned int n;
         decoded      out;
         FMOD_RESULT  res;
 
         memset(data, 0, sizeof(data));
-        for (b = 0; b < 4 * blocks; b++) {
-            unsigned int share = body / blocks + (b % blocks >= blocks - body % blocks);
-            unsigned int end;
-            unsigned int fills = 1;
-            unsigned int payload;
-            unsigned int f;
-
-            if (b % blocks == 0) {   /* unprotected AAC-LC 44.1 kHz stereo, VBR fullness */
-                put_bits(data, &at, 0xFFF950A0ull >> 2, 30);
-                put_bits(data, &at, (unsigned long long)cases[c].frameBytes << 13 | 0x7FFu << 2 | (blocks - 1), 26);
-            }
-            end = at + 8 * share;
-            while ((8 * share - 46 - 15 * fills) / 8 > 269 * fills) {
-                fills++;
-            }
-            payload = (8 * share - 46 - 15 * fills) / 8;
-            put_bits(data, &at, 0x21000340681Cull >> 5, 43);
-            for (f = 0; f < fills; f++) {   /* ID_FIL, count 15, escape: payload bytes - 14 */
-                unsigned int len = payload / fills + (f >= fills - payload % fills);
-                put_bits(data, &at, 6u << 12 | 15u << 8 | (len - 14), 15);
-                at += 8 * len;
-            }
-            put_bits(data, &at, 7, 3);   /* ID_END */
-            at = end;
+        for (n = 0; n < 4; n++) {
+            put_silent_frame(data + n * cases[c].frameBytes, cases[c].frameBytes, blocks);
         }
         res = decode_blob(data, 4 * cases[c].frameBytes, 4096, &out);
         CHECK(res == FMOD_OK && out.frames == 4 * blocks * 1024, "%u-byte ADTS frames of %u blocks: %d, %u frames (want %u)",
@@ -1600,6 +1606,45 @@ static void test_large_multiblock(void) {
         free(out.pcm);
     }
     CHECK(fake_live_allocations() == 0, "large multi-block ADTS: %ld allocations leaked", fake_live_allocations());
+}
+
+/* 100 groups of one 4,103-byte frame of four 1,024-byte blocks and four 1,031-byte frames of one (822,700 bytes,
+   819,200 samples: 18,575 ms at 44.1 kHz). Frames hold different block counts, so the length estimate prices bytes
+   per block, at open and after 256 handouts, wherever the four-block frame falls in a group. */
+static void test_mixed_blocks(void) {
+    static unsigned char data[100 * (4103 + 4 * 1031)];
+    short*               pcm = (short*)malloc((size_t)450000 * 2 * sizeof(short));
+    unsigned int         four;
+
+    printf("mixed-block ADTS\n");
+    for (four = 0; four < 2; four++) {
+        unsigned int at = 0;
+        fake_file    file;
+        FMOD_RESULT  res;
+
+        memset(data, 0, sizeof(data));
+        while (at < sizeof(data)) {
+            unsigned int n;
+            for (n = 0; n < 5; n++) {
+                put_silent_frame(data + at, n == four ? 4103 : 1031, n == four ? 4 : 1);
+                at += n == four ? 4103 : 1031;
+            }
+        }
+        fake_file_init(&file, data, sizeof(data));
+        res = open_file(&file, 0);
+        if (res == FMOD_OK) {
+            unsigned int openMs = file.lengthTagMs;
+            unsigned int got = read_frames(&file, pcm, 450000);
+
+            CHECK(openMs == 18575 && got == 450000 && file.lengthTagMs == 18575,
+                  "four-block frame at %u of 5: length tag at open %u ms, after %u samples %u ms (want 18575)", four + 1,
+                  openMs, got, file.lengthTagMs);
+            close_file(&file);
+        }
+        CHECK(res == FMOD_OK, "four-block frame at %u of 5: open %d", four + 1, res);
+    }
+    free(pcm);
+    CHECK(fake_live_allocations() == 0, "mixed-block ADTS: %ld allocations leaked", fake_live_allocations());
 }
 
 /* Finds `len` bytes of `needle` in data, or NULL. */
@@ -2119,6 +2164,7 @@ int main(int argc, char** argv) {
     test_far_seek();
     test_length_estimate();
     test_large_multiblock();
+    test_mixed_blocks();
     test_mp4_tables();
     test_stream_boundaries();
     test_pcm_range();
