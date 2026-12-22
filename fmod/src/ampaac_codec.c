@@ -502,12 +502,12 @@ typedef struct ampaac_format {
 /* Decodes the first access units to learn the output format (implicit SBR/PS changes rate and channels).
    Also primes a fresh decoder's SBR/PS state; the caller decides what the findings change. */
 static FMOD_RESULT learn_format(ampaac_codec* aac, ampaac_format* format) {
-    int decoded = 0;
-    int attempts;
+    const CStreamInfo* info    = aacDecoder_GetStreamInfo(aac->decoder);
+    int                decoded = 0;
+    int                attempts;
 
     for (attempts = 0; attempts < 64 && decoded < AMPAAC_OPEN_AUS; attempts++) {
         AAC_DECODER_ERROR err = aacDecoder_DecodeFrame(aac->decoder, aac->pcm, AMPAAC_PCM_CAP, 0);
-        CStreamInfo*      info;
 
         if (err == AAC_DEC_NOT_ENOUGH_BITS) {
             FMOD_RESULT res = feed_next_au(aac);
@@ -525,8 +525,7 @@ static FMOD_RESULT learn_format(ampaac_codec* aac, ampaac_format* format) {
         if (err != AAC_DEC_OK) {
             continue;
         }
-        info = aacDecoder_GetStreamInfo(aac->decoder);
-        if (!info || info->sampleRate <= 0 || info->numChannels <= 0 || info->frameSize <= 0) {
+        if (info->sampleRate <= 0 || info->numChannels <= 0 || info->frameSize <= 0) {
             continue;
         }
         format->sampleRate = info->sampleRate;
@@ -553,7 +552,6 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     ampaac_format        format;
     FMOD_RESULT          res;
     const CStreamInfo*   info;
-    const char*          profile;
     unsigned int         tagEnd;
 
     (void)exinfo;
@@ -594,9 +592,9 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     if (res != FMOD_OK) {
         return fail_open(state, res);
     }
+    info = aacDecoder_GetStreamInfo(aac->decoder);
     if (aac->container == AMPAAC_MP4) {
-        info          = aacDecoder_GetStreamInfo(aac->decoder);
-        aac->mp4.usac = info && info->aot == AOT_USAC;
+        aac->mp4.usac = info->aot == AOT_USAC;
     }
 
     /* Probe decode on the decoder the stream keeps (it retains the SBR/PS header), pin the channel count,
@@ -618,8 +616,6 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     /* fdk's output trails the reference decoder model by outputDelay (filterbank delay plus the limiter's
        lookahead): 1685 samples for AAC-LC at 44.1 kHz, 3730 for HE-AAC at 48 kHz. The lead trims it (and
        the container's priming) so output lines up with the encoder's input; the drain restores the tail. */
-    info              = aacDecoder_GetStreamInfo(aac->decoder);
-    profile           = profile_name(info);
     aac->decoderDelay = info->outputDelay;
     aac->leadPcm      = aac->decoderDelay;
     if (aac->container == AMPAAC_MP4) {
@@ -652,7 +648,7 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     state->waveformat   = &aac->waveformat;
     state->numsubsounds = 0;
     publish_length(state, aac);
-    publish_profile(state, aac, profile);
+    publish_profile(state, aac, profile_name(info));
     publish_bitrate(state, aac);
 
     TRACE("open %s size=%u rate=%d ch=%d frame=%d lengthpcm=%u estimate=%u lead=%u mode=0x%x",
