@@ -186,10 +186,10 @@ static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     if (aac->container == AMPAAC_ADTS) {
         ampaac_adts_estimate_length(aac);
     }
-    if (aac->lengthPcm == AMPAAC_UNKNOWN || aac->sampleRate <= 0) {
+    if (aac->lengthPcm == AMPAAC_UNKNOWN || aac->openRate <= 0) {
         return;
     }
-    ms    = (unsigned int)((unsigned long long)aac->lengthPcm * 1000u / (unsigned int)aac->sampleRate);
+    ms    = (unsigned int)((unsigned long long)aac->lengthPcm * 1000u / (unsigned int)aac->openRate);
     moved = ms > aac->publishedMs ? ms - aac->publishedMs : aac->publishedMs - ms;
     if (aac->publishedMs != 0 && moved < 500 && !aac->lengthExact && !aac->lengthFinal) {
         return;

@@ -62,14 +62,14 @@ int ampaac_adts_parse(const unsigned char* p, unsigned int avail, ampaac_adts_he
     return 1;
 }
 
-int ampaac_adts_same_stream(const ampaac_adts_header* a, const ampaac_adts_header* b) {
+static int same_stream(const ampaac_adts_header* a, const ampaac_adts_header* b) {
     return a->mpegId == b->mpegId
         && a->profile == b->profile
         && a->sfIndex == b->sfIndex
         && a->channelConfig == b->channelConfig;
 }
 
-long ampaac_adts_find_sync(const unsigned char* buf, unsigned int len, unsigned int chain, int endIsEOF) {
+static long find_sync(const unsigned char* buf, unsigned int len, int endIsEOF) {
     unsigned int off;
 
     for (off = 0; off + ADTS_MIN_HEADER <= len; off++) {
@@ -82,18 +82,15 @@ long ampaac_adts_find_sync(const unsigned char* buf, unsigned int len, unsigned 
             continue;
         }
         at = off + first.frameLength;
-        while (count < chain && at + ADTS_MIN_HEADER <= len) {
-            if (!ampaac_adts_parse(buf + at, len - at, &next) || !ampaac_adts_same_stream(&first, &next)) {
+        while (count < ADTS_CHAIN && at + ADTS_MIN_HEADER <= len) {
+            if (!ampaac_adts_parse(buf + at, len - at, &next) || !same_stream(&first, &next)) {
                 break;
             }
             count++;
             at += next.frameLength;
         }
-        if (count >= chain) {
-            return (long)off;
-        }
         /* A stream shorter than the chain: every frame parsed and the last one ends exactly at EOF. */
-        if (endIsEOF && at == len) {
+        if (count >= ADTS_CHAIN || (endIsEOF && at == len)) {
             return (long)off;
         }
     }
@@ -148,7 +145,7 @@ static FMOD_RESULT resync(ampaac_codec* aac, unsigned int from) {
         if (avail < ADTS_MIN_HEADER + from) {
             return rd->fault != FMOD_OK ? rd->fault : FMOD_ERR_FILE_EOF;
         }
-        found = ampaac_adts_find_sync(window + from, avail - from, ADTS_CHAIN, endIsEOF);
+        found = find_sync(window + from, avail - from, endIsEOF);
         if (found >= 0) {
             ampaac_reader_skip(rd, (unsigned int)found + from);
             return FMOD_OK;
@@ -173,7 +170,7 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     const unsigned char* head;
     unsigned int         avail = ampaac_reader_peek(rd, AMPAAC_PROBE_BYTES, &head);
     int                  endIsEOF = rd->atEnd && rd->fault == FMOD_OK;
-    long                 found = ampaac_adts_find_sync(head, avail, ADTS_CHAIN, endIsEOF);
+    long                 found = find_sync(head, avail, endIsEOF);
     unsigned int         at;
     unsigned int         bytes = 0;
     unsigned int         frames = 0;
@@ -199,7 +196,6 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     if (!aac->index) {
         return FMOD_ERR_MEMORY;
     }
-    ampaac_adts_reset_index(aac);
     return ampaac_reader_seek(rd, aac->dataStart);
 }
 
@@ -248,12 +244,12 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
                     if (aac->sampleRate > 0 && !aac->flushed) {
                         aac->payloadBytes += payload_bytes(&hdr);
                         aac->payloadTicks += hdr.rawBlocks * blockTicks[hdr.sfIndex];
-                    }
-                    if (aac->exact) {
-                        if (aac->framesSinceIndex == 0) {
-                            index_append(aac, offset, aac->decodedPcm);
+                        if (aac->exact) {
+                            if (aac->framesSinceIndex == 0) {
+                                index_append(aac, offset, aac->decodedPcm);
+                            }
+                            aac->framesSinceIndex = (aac->framesSinceIndex + 1) % aac->indexStride;
                         }
-                        aac->framesSinceIndex = (aac->framesSinceIndex + 1) % aac->indexStride;
                     }
                     ampaac_reader_skip(rd, hdr.frameLength);
                     return FMOD_OK;
@@ -368,7 +364,7 @@ static unsigned int mean_frame_bytes(const ampaac_codec* aac) {
     unsigned int              frames = aac->pcmPerFrame ? last->pcm / aac->pcmPerFrame : 0;
 
     if (frames >= 64) {
-        return (last->offset - aac->dataStart + frames / 2) / frames;
+        return (unsigned int)(((unsigned long long)(last->offset - aac->dataStart) + frames / 2) / frames);
     }
     return aac->meanFrameBytes;
 }

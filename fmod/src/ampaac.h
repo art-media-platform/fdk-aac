@@ -68,10 +68,6 @@ typedef struct ampaac_adts_header {
 } ampaac_adts_header;
 
 int  ampaac_adts_parse(const unsigned char* p, unsigned int avail, ampaac_adts_header* hdr);
-int  ampaac_adts_same_stream(const ampaac_adts_header* a, const ampaac_adts_header* b);
-/* Offset of the first frame in buf that starts `chain` consecutive same-stream frames, or -1.
-   A chain that runs into the end of buf counts when `endIsEOF` is set. */
-long ampaac_adts_find_sync(const unsigned char* buf, unsigned int len, unsigned int chain, int endIsEOF);
 
 typedef enum ampaac_container {
     AMPAAC_ADTS = 1,
@@ -115,12 +111,11 @@ typedef struct ampaac_codec {
     HANDLE_AACDECODER     decoder;
     ampaac_container      container;
 
-    /* Output format: channels are fixed at open (pinned in fdk's mixer); the rate and frame size change
-       only on a clean frame, with a "Sample Rate Change" tag. */
+    /* Channels stay fixed at open. Only a change in Hz sends "Sample Rate Change". */
     int                   channels;
     int                   sampleRate;
     int                   frameSize;     /* PCM frames per decoded access unit */
-    int                   openRate;      /* the rate and frame size at the first access unit */
+    int                   openRate;      /* format learned at open */
     int                   openFrameSize;
 
     /* Decode position, in decoder output samples from the first access unit. FMOD positions are these

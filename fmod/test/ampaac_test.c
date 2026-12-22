@@ -1262,11 +1262,15 @@ static void test_profile_change(void) {
             free(pass.pcm);
             CHECK(res == FMOD_OK && strcmp(file.profiles, "AAC-LC>HE-AAC") == 0, "%s: %d, profile tags %s", what, res,
                   file.profiles);
+            CHECK(res != FMOD_OK || file.lengthTagMs == frames_to_ms(pass.frames, pass.rate), "%s: length tag %u ms, want %u",
+                  what, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
             bps = file.bitrateBps;
             res = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
             if (res == FMOD_OK) {
                 res = read_all(&file, 4096, &pass);
                 free(pass.pcm);
+                CHECK(res != FMOD_OK || file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
+                      "%s: replay length tag %u ms, want %u", what, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
             }
             close_file(&file);
         }
@@ -1349,8 +1353,9 @@ static void test_bitrate_across_seek(void) {
         int          lengthTags = file.lengthTags;
         FMOD_RESULT  res = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
 
-        CHECK(first == frames && res == FMOD_OK && file.lengthTags == lengthTags + 1,
-              "%u frames, seek to 0: %d, length tags %d then %d", first, res, lengthTags, file.lengthTags);
+        CHECK(first == frames && res == FMOD_OK && file.lengthTags == lengthTags + 1 && file.bitrateTags == 0,
+              "%u frames, seek to 0: %d, length tags %d then %d, %d bitrate tags", first, res, lengthTags, file.lengthTags,
+              file.bitrateTags);
         CHECK(read_frames(&file, pcm, frames) == frames, "short read after the seek");
         close_file(&file);
     }
