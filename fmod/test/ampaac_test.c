@@ -1476,6 +1476,45 @@ static void test_far_seek(void) {
         free(whole.pcm);
     }
     free(data);
+
+    /* 60 s of LC 44.1 kHz, then HE 48 kHz: an estimated seek to 60 s plays into HE, then a seek back to 35 s walks
+       the LC headers at the opening frame size. */
+    {
+        blob           he = load("adts_he_48k_stereo.aac");
+        unsigned int   lcSize;
+        unsigned int   heSize;
+        unsigned char* lc = repeat_blob(&src, 20, &lcSize);
+        unsigned char* tail = repeat_blob(&he, 10, &heSize);
+        unsigned int   back = 35 * 44100;
+        unsigned int   got = 0;
+
+        data = (unsigned char*)malloc(lcSize + heSize);
+        memcpy(data, lc, lcSize);
+        memcpy(data + lcSize, tail, heSize);
+        res = decode_blob(data, lcSize + heSize, 4096, &whole);
+        fake_file_init(&file, data, lcSize + heSize);
+        if (res == FMOD_OK && open_file(&file, 0) == FMOD_OK) {
+            unsigned int n;
+
+            res = codec()->setposition(&file.state, 0, 60 * 44100, FMOD_TIMEUNIT_PCM);
+            for (n = 0; n < 50; n++) {
+                read_frames(&file, pcm, 4096);
+            }
+            if (res == FMOD_OK) {
+                res = codec()->setposition(&file.state, 0, back, FMOD_TIMEUNIT_PCM);
+            }
+            got = read_frames(&file, pcm, 4096);
+            close_file(&file);
+        }
+        CHECK(res == FMOD_OK && got == 4096 && max_diff(pcm, whole.pcm + (size_t)back * 2, (size_t)got * 2) <= 1,
+              "LC then HE: seek back to 35 s after HE played: %d, %u frames, max |diff| %.0f", res, got,
+              got ? max_diff(pcm, whole.pcm + (size_t)back * 2, (size_t)got * 2) : -1.0);
+        free(whole.pcm);
+        free(data);
+        free(lc);
+        free(tail);
+        free(he.data);
+    }
     free(src.data);
     CHECK(fake_live_allocations() == 0, "far seek: %ld allocations leaked", fake_live_allocations());
 }

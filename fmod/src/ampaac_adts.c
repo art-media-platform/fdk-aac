@@ -274,7 +274,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
         if (hdr.sfIndex != aac->adtsFirst.sfIndex || hdr.profile != aac->adtsFirst.profile) {
             break;   /* Samples per block may change. */
         }
-        framePcm = (unsigned int)aac->frameSize * hdr.rawBlocks;
+        framePcm = (unsigned int)aac->openFrameSize * hdr.rawBlocks;   /* an opening header decodes in the opening format */
         if ((unsigned long long)at.pcm + framePcm + aac->leadPcm >= AMPAAC_UNKNOWN) {
             break;   /* past FMOD's 32-bit PCM positions, the decoder's lead included: no walked length */
         }
