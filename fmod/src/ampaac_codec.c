@@ -376,7 +376,7 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                 /* Concealment at another rate (implicit SBR falls back to the core rate for a lost frame):
                    a frame of silence at the stream's rate keeps FMOD's timeline and the seek arithmetic. */
                 silence = 1;
-            } else if (!aac->started && aac->startupDrops < AMPAAC_STARTUP_DROP
+            } else if (aac->fromStart && !aac->started && aac->startupDrops < AMPAAC_STARTUP_DROP
                        && !(info->sampleRate == aac->openRate && info->frameSize == aac->openFrameSize)) {
                 /* Start-up transient of a decoder started clean (SBR not running yet): the rate stands. A
                    frame in the stream's opening format is none: a restart at the first frame returns to it. */

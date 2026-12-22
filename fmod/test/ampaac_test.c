@@ -1322,6 +1322,35 @@ static void test_profile_change(void) {
         CHECK(bps > 0 && file.bitrateBps == bps, "%s: bitrate %u bps, then %u after the replay", what, bps, file.bitrateBps);
         free(cases[i].data);
     }
+
+    /* A seek after open's restart, before any read, keeps every frame at the new rate: only a decoder restarted
+       clean at the first frame has a start-up transient. */
+    {
+        blob           quiet = load("adts_lc_44k_silence.aac");
+        unsigned int   size = quiet.size + 132 * sizeof(silent48);
+        unsigned char* data = (unsigned char*)malloc(size);
+        decoded        whole;
+        decoded        pass;
+        fake_file      file;
+        FMOD_RESULT    res;
+
+        memcpy(data, quiet.data, quiet.size);
+        for (n = 0; n < 132; n++) {
+            memcpy(data + quiet.size + n * sizeof(silent48), silent48, sizeof(silent48));
+        }
+        res = decode_blob(data, size, 4096, &whole);
+        fake_file_init(&file, data, size);
+        if (res == FMOD_OK && open_file(&file, 0) == FMOD_OK) {
+            res = seek_drain(&file, 176400, &pass);
+            CHECK(res == FMOD_OK && pass.frames == whole.frames - 176400 && file.lengthTagMs == whole.tagAtEndMs,
+                  "LC 44.1 then 48 kHz, a seek before any read: %d, %u frames left (want %u), length tag %u ms (want %u)",
+                  res, pass.frames, whole.frames - 176400, file.lengthTagMs, whole.tagAtEndMs);
+            close_file(&file);
+        }
+        free(whole.pcm);
+        free(data);
+        free(quiet.data);
+    }
     free(lc.data);
     free(he.data);
     CHECK(fake_live_allocations() == 0, "profile change: %ld allocations leaked", fake_live_allocations());
