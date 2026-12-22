@@ -956,8 +956,9 @@ static TRANSPORTDEC_ERROR transportDec_readHeader(
           /* No further frame traversal possible. */
           fTraverseMoreFrames = 0;
         }
+        /* 2026-12-22 (art.media.platform): bits used count from the frame start, not this call's (multi-block ADTS) */
         syncLayerFrameBits = (hTp->parser.adts.bs.frame_length << 3) -
-                             (startPos - (INT)FDKgetValidBits(hBs)) -
+                             ((INT)hTp->globalFramePos - (INT)FDKgetValidBits(hBs)) -
                              syncLength;
         if (syncLayerFrameBits <= 0) {
           err = TRANSPORTDEC_SYNC_ERROR;

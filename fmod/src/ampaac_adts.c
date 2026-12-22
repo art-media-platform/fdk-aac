@@ -292,7 +292,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
             break;
         }
         if (hdr.sfIndex != aac->adtsFirst.sfIndex || hdr.profile != aac->adtsFirst.profile) {
-            break;   /* another rate or profile: its frames hold another PCM count (a channel change keeps it) */
+            break;   /* Samples per block may change. */
         }
         framePcm = (unsigned int)aac->frameSize * hdr.rawBlocks;
         if ((unsigned long long)at.pcm + framePcm + aac->leadPcm >= AMPAAC_UNKNOWN) {

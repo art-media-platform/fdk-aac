@@ -6,8 +6,9 @@ FMOD's built-in codecs do not (FMOD's platform AAC codecs on iOS and Android dec
 decodes only: the encoder is never compiled. Run-time behavior is verified on macOS with FMOD 2.04.01 and on
 Linux x86_64 with FMOD 2.03.14; the iOS, Android and Windows libraries are verified by `make check` only.
 
-This directory is the art.media.platform (AMP) addition to the fork. No file of the FDK AAC Codec is
-modified (see [Changes to the FDK AAC Codec](#changes-to-the-fdk-aac-codec)).
+This directory is the art.media.platform (AMP) addition to the fork. The fork also changes the FDK AAC Codec,
+so the decoder it builds is the "Third-Party Modified Version of the Fraunhofer FDK AAC Codec Library for
+Android" (see [Changes to the FDK AAC Codec](#changes-to-the-fdk-aac-codec)).
 
 ## What It Decodes
 
@@ -219,8 +220,8 @@ Acceptance should cover encode/decode round trips, channel order, clipping, vari
 
 ## Licensing
 
-The decoder is the Fraunhofer FDK AAC Codec Library for Android, under the license in
-[`../NOTICE`](../NOTICE). A product that ships a binary built here takes on its conditions:
+The decoder is the Third-Party Modified Version of the Fraunhofer FDK AAC Codec Library for Android, under the
+license in [`../NOTICE`](../NOTICE). A product that ships a binary built here takes on its conditions:
 
 - Ship the complete text of `NOTICE` in the product's documentation or other materials.
 - Offer the complete source free of charge to everyone who receives the binary: this repository at the
@@ -235,10 +236,12 @@ The decoder is the Fraunhofer FDK AAC Codec Library for Android, under the licen
 
 `NOTICE` §2 requires a modified version to carry prominent notices of its changes and their dates.
 
-- **2026-09-27** — `fmod/` added: the FMOD codec plugin, its build, tests and fixtures. No file of the FDK
-  AAC Codec is modified. The plugin compiles the decoder modules (`libAACdec`, `libArithCoding`,
-  `libDRCdec`, `libFDK`, `libMpegTPDec`, `libPCMutils`, `libSACdec`, `libSBRdec`, `libSYS`) as they are,
-  with the library's own `SUPPRESS_BUILD_DATE_INFO` switch defined.
+- **2026-09-27** — `fmod/` added: the FMOD codec plugin, its build, tests and fixtures. The plugin compiles
+  the decoder modules (`libAACdec`, `libArithCoding`, `libDRCdec`, `libFDK`, `libMpegTPDec`, `libPCMutils`,
+  `libSACdec`, `libSBRdec`, `libSYS`) with the library's own `SUPPRESS_BUILD_DATE_INFO` switch defined.
+- **2026-12-22** — `libMpegTPDec/src/tpdec_lib.cpp`: in an ADTS frame of several raw data blocks, the bits
+  already used count from the frame's start, not from the current block's. The decoder no longer waits for
+  the next frame before decoding a frame's last block, so a stream's final block decodes.
 
-A change to any file of the FDK AAC Codec gets a dated entry here, and the library's name becomes "Third-Party
-Modified Version of the Fraunhofer FDK AAC Codec Library for Android", as §2 requires.
+Each change to a file of the FDK AAC Codec gets a dated entry here and a dated notice at the changed site, as §2
+requires.

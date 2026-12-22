@@ -548,9 +548,7 @@ void ampaac_mp4_set_trim(ampaac_codec* aac) {
     aac->leadPcm = (unsigned int)(lead + delay);
     if (lead + delay + length >= AMPAAC_UNKNOWN) {
         /* Past FMOD's 32-bit PCM positions: play to the end without declaring a length. */
-        aac->endPcm      = AMPAAC_UNKNOWN;
-        aac->lengthPcm   = AMPAAC_UNKNOWN;
-        aac->lengthExact = 0;
+        aac->lengthPcm = AMPAAC_UNKNOWN;
         return;
     }
     aac->endPcm      = (unsigned int)(lead + delay + length);

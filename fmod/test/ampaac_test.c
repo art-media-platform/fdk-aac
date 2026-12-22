@@ -1516,19 +1516,28 @@ static void test_length_estimate(void) {
         memcpy(data + at + 7, silence.data + 7, 6);
         memcpy(data + at + 13, silence.data + 7, 6);
     }
-    res = decode_blob(data, size, 1 << 16, &whole);
     fake_file_init(&file, data, size);
-    if (res == FMOD_OK && open_file(&file, 0) == FMOD_OK) {
-        long long truth = frames_to_ms(whole.frames, 44100);
-        CHECK(100 * llabs((long long)file.lengthTagMs - truth) < truth,
-              "two-block ADTS: length tag at open %u ms, decoded %lld ms (want within 1 %%)", file.lengthTagMs, truth);
-        close_file(&file);
-    }
-    CHECK(res == FMOD_OK && whole.frames > 20000 * 2000, "two-block ADTS: %d, %u frames (want 2048 per frame)", res,
-          whole.frames);
+    res = open_file(&file, 0);
     if (res == FMOD_OK) {
+        ampaac_codec*             aac    = (ampaac_codec*)file.state.plugindata;
+        unsigned int              tagMs  = file.lengthTagMs;
+        unsigned int              walked = aac->indexLen;
+        const ampaac_index_entry* first  = &aac->index[walked];   /* the decode's first anchor past the walk */
+        long long                 truth;
+
+        res   = read_all(&file, 1 << 16, &whole);
+        truth = frames_to_ms(whole.frames, 44100);
+        CHECK(100 * llabs((long long)tagMs - truth) < truth,
+              "two-block ADTS: length tag at open %u ms, decoded %lld ms (want within 1 %%)", tagMs, truth);
+        /* The walk ends after frame 6,899; the decode anchors every 8th frame from phase 1: frame 6,903. */
+        CHECK(aac->indexLen > walked && first->offset == 6903 * 19 && first->pcm == 6903 * 2048,
+              "two-block ADTS: first decoded anchor at byte %u, PCM %u (want 131157, 14137344)",
+              aac->indexLen > walked ? first->offset : 0, aac->indexLen > walked ? first->pcm : 0);
+        close_file(&file);
         free(whole.pcm);
     }
+    CHECK(res == FMOD_OK && whole.frames == 20000 * 2048, "two-block ADTS: %d, %u frames (want 2048 per frame)", res,
+          whole.frames);
     free(data);
     free(silence.data);
     free(tone.data);

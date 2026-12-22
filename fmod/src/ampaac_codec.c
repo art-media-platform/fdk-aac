@@ -510,7 +510,6 @@ static FMOD_RESULT learn_format(ampaac_codec* aac, ampaac_format* format) {
     int decoded = 0;
     int attempts;
 
-    memset(format, 0, sizeof(*format));
     for (attempts = 0; attempts < 64 && decoded < AMPAAC_OPEN_AUS; attempts++) {
         AAC_DECODER_ERROR err = aacDecoder_DecodeFrame(aac->decoder, aac->pcm, AMPAAC_PCM_CAP, 0);
         CStreamInfo*      info;
