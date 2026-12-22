@@ -43,6 +43,7 @@ typedef struct decoded {
     unsigned int tagAtEndMs;       /* ... after EOF */
     int          rateTags;         /* "Sample Rate Change" tags raised */
     char         profiles[128];    /* AMPAAC_PROFILE_TAG values sent, '>' between */
+    unsigned int bitrateBps;       /* last AMPAAC_BITRATE_TAG value, 0 if none */
     short*       pcm;
 } decoded;
 
@@ -53,18 +54,19 @@ typedef struct fixture {
     int         mp4;       /* M4A: exact length, priming trimmed to the source's first sample */
     int         moovEnd;   /* moov follows mdat: cutting the file's end cuts moov */
     const char* profile;   /* AMPAAC_PROFILE_TAG */
+    unsigned int bps;     /* AMPAAC_BITRATE_TAG at the end: payload bytes over their exact duration */
 } fixture;
 
 static const fixture fixtures[] = {
-    { "adts_lc_44k_stereo.aac",   44100, 2, 0, 0, "AAC-LC" },
-    { "adts_lc_22k_mono.aac",     22050, 1, 0, 0, "AAC-LC" },
-    { "adts_he_48k_stereo.aac",   48000, 2, 0, 0, "HE-AAC" },
-    { "adts_hev2_48k_stereo.aac", 48000, 2, 0, 0, "HE-AACv2" },
-    { "m4a_lc_44k_stereo.m4a",    44100, 2, 1, 0, "AAC-LC" },
-    { "m4a_he_48k_stereo.m4a",    48000, 2, 1, 0, "HE-AAC" },
-    { "m4a_hev2_48k_stereo.m4a",  48000, 2, 1, 0, "HE-AACv2" },
-    { "m4a_lc_44k_moovend.m4a",   44100, 2, 1, 1, "AAC-LC" },   /* moov after mdat */
-    { "m4a_lc_44k_elst.m4a",      44100, 2, 1, 0, "AAC-LC" },   /* gapless from elst, no iTunSMPB */
+    { "adts_lc_44k_stereo.aac",   44100, 2, 0, 0, "AAC-LC",   51596 },
+    { "adts_lc_22k_mono.aac",     22050, 1, 0, 0, "AAC-LC",   20194 },
+    { "adts_he_48k_stereo.aac",   48000, 2, 0, 0, "HE-AAC",   30614 },
+    { "adts_hev2_48k_stereo.aac", 48000, 2, 0, 0, "HE-AACv2", 22839 },
+    { "m4a_lc_44k_stereo.m4a",    44100, 2, 1, 0, "AAC-LC",   51596 },
+    { "m4a_he_48k_stereo.m4a",    48000, 2, 1, 0, "HE-AAC",   30614 },
+    { "m4a_hev2_48k_stereo.m4a",  48000, 2, 1, 0, "HE-AACv2", 22839 },
+    { "m4a_lc_44k_moovend.m4a",   44100, 2, 1, 1, "AAC-LC",   51596 },   /* moov after mdat */
+    { "m4a_lc_44k_elst.m4a",      44100, 2, 1, 0, "AAC-LC",   51596 },   /* gapless from elst, no iTunSMPB */
 };
 
 static const char* fixtureDir;
@@ -149,6 +151,7 @@ static FMOD_RESULT decode_blob(const unsigned char* data, unsigned int size, uns
     out->tagAtEndMs     = file.lengthTags ? file.lengthTagMs : 0;
     out->rateTags       = file.sampleRateTags;
     memcpy(out->profiles, file.profiles, sizeof(out->profiles));
+    out->bitrateBps     = file.bitrateBps;
     close_file(&file);
     return res;
 }
@@ -277,6 +280,7 @@ static void test_fixture(const fixture* fx) {
     CHECK(whole.rate == fx->rate, "rate %d, want %d", whole.rate, fx->rate);
     CHECK(whole.channels == fx->channels, "channels %d, want %d", whole.channels, fx->channels);
     CHECK(strcmp(whole.profiles, fx->profile) == 0, "profile tags %s, want %s once", whole.profiles, fx->profile);
+    CHECK(whole.bitrateBps == fx->bps, "bitrate tag %u bps, want %u", whole.bitrateBps, fx->bps);
     check_tones(&whole, "whole");
 
     if (fx->mp4) {
@@ -1246,9 +1250,10 @@ static void test_profile_change(void) {
     memcpy(cases[1].data + 89 * sizeof(silent48) + he.size, he.data, he.size);
     for (i = 0; i < 2; i++) {
         const char* what = i ? "LC 48 kHz + HE 48 kHz" : "LC 44.1 kHz + HE 48 kHz";
-        fake_file   file;
-        decoded     pass;
-        FMOD_RESULT res;
+        fake_file    file;
+        decoded      pass;
+        FMOD_RESULT  res;
+        unsigned int bps = 0;
 
         fake_file_init(&file, cases[i].data, cases[i].size);
         res = open_file(&file, 0);
@@ -1257,6 +1262,7 @@ static void test_profile_change(void) {
             free(pass.pcm);
             CHECK(res == FMOD_OK && strcmp(file.profiles, "AAC-LC>HE-AAC") == 0, "%s: %d, profile tags %s", what, res,
                   file.profiles);
+            bps = file.bitrateBps;
             res = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
             if (res == FMOD_OK) {
                 res = read_all(&file, 4096, &pass);
@@ -1266,11 +1272,61 @@ static void test_profile_change(void) {
         }
         CHECK(res == FMOD_OK && strcmp(file.profiles, "AAC-LC>HE-AAC>AAC-LC>HE-AAC") == 0,
               "%s: replayed from 0 after the end: %d, profile tags %s", what, res, file.profiles);
+        /* the replay counts each frame again and the drain's re-priming none: the mean stands */
+        CHECK(bps > 0 && file.bitrateBps == bps, "%s: bitrate %u bps, then %u after the replay", what, bps, file.bitrateBps);
         free(cases[i].data);
     }
     free(lc.data);
     free(he.data);
     CHECK(fake_live_allocations() == 0, "profile change: %ld allocations leaked", fake_live_allocations());
+}
+
+/* Bytes of the first `frames` ADTS frames of data. */
+static unsigned int adts_prefix(const unsigned char* data, unsigned int size, unsigned int frames) {
+    unsigned int       at = 0;
+    ampaac_adts_header hdr;
+
+    for (; frames > 0 && at + 7 <= size && ampaac_adts_parse(data + at, size - at, &hdr); frames--) {
+        at += hdr.frameLength;
+    }
+    return at;
+}
+
+/* ADTS frames are timed exactly: 160 stereo frames then 96 silent ones carry 24,148 payload bytes over 262,144
+   samples at 44.1 kHz (32,498.99 bps); the tag after them reads 32,499 (whole microseconds per frame: 32,500). */
+static void test_bitrate_ticks(void) {
+    blob           stereo = load("adts_lc_44k_stereo.aac");
+    blob           silence = load("adts_lc_44k_silence.aac");
+    unsigned int   twice;
+    unsigned char* two = repeat_blob(&stereo, 2, &twice);
+    unsigned int   head = adts_prefix(two, twice, 160);
+    unsigned int   quiet = adts_prefix(silence.data, silence.size, 1);
+    unsigned int   block = head + 96 * quiet;
+    unsigned char* data = (unsigned char*)malloc((size_t)block * 3);
+    short*         pcm = (short*)malloc((size_t)300 * 1024 * 2 * sizeof(short));
+    fake_file      file;
+    unsigned int   at = 0;
+    unsigned int   i;
+
+    printf("bitrate ticks\n");
+    for (i = 0; i < 3 * 97; i++) {
+        unsigned int len = i % 97 ? quiet : head;
+        memcpy(data + at, i % 97 ? silence.data : two, len);
+        at += len;
+    }
+    fake_file_init(&file, data, block * 3);
+    file.sizeUnknown = 1;
+    if (open_file(&file, 0) == FMOD_OK) {
+        read_frames(&file, pcm, 300 * 1024);
+        close_file(&file);
+    }
+    CHECK(file.bitrateBps == 32499, "bitrate after 256 frames %u bps, want 32499", file.bitrateBps);
+    free(pcm);
+    free(data);
+    free(two);
+    free(stereo.data);
+    free(silence.data);
+    CHECK(fake_live_allocations() == 0, "bitrate ticks: %ld allocations leaked", fake_live_allocations());
 }
 
 /* ADTS seeks: a target within 256 KiB of the last known frame is walked to and lands exactly; a farther one
@@ -1829,6 +1885,7 @@ int main(int argc, char** argv) {
     test_limits();
     test_rate_restart();
     test_profile_change();
+    test_bitrate_ticks();
     test_far_seek();
     test_length_estimate();
     test_mp4_tables();

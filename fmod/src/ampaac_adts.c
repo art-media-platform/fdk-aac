@@ -217,18 +217,8 @@ static unsigned int payload_bytes(const ampaac_adts_header* hdr) {
     return hdr->frameLength > overhead ? hdr->frameLength - overhead : 0;
 }
 
-static unsigned long long frame_us(unsigned int blocks, int frameSize, int sampleRate) {
-    return (unsigned long long)blocks * (unsigned int)frameSize * 1000000u / (unsigned int)sampleRate;
-}
-
-void ampaac_adts_retime(ampaac_codec* aac, const CStreamInfo* info) {
-    if (aac->fedBlocks == 0) {
-        return;
-    }
-    aac->payloadUs = aac->payloadUs - frame_us(aac->fedBlocks, aac->frameSize, aac->sampleRate)
-                   + frame_us(aac->fedBlocks, info->frameSize, info->sampleRate);
-    aac->fedBlocks = 0;
-}
+/* 1024 core samples in 1/55125 s ticks, indexed by ADTS sfIndex (tpdec_adts.cpp). */
+static const unsigned short blockTicks[] = { 588, 640, 882, 1176, 1280, 1764, 2352, 2560, 3528, 4704, 5120, 7056, 7680 };
 
 FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
     ampaac_reader* rd = &aac->reader;
@@ -258,10 +248,9 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
                     memcpy(aac->au, p, hdr.frameLength);
                     *auLen = hdr.frameLength;
                     aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;
-                    if (aac->sampleRate > 0) {
+                    if (aac->sampleRate > 0 && !aac->flushed) {
                         aac->payloadBytes += payload_bytes(&hdr);
-                        aac->payloadUs    += frame_us(hdr.rawBlocks, aac->frameSize, aac->sampleRate);
-                        aac->fedBlocks     = hdr.rawBlocks;
+                        aac->payloadTicks += hdr.rawBlocks * blockTicks[hdr.sfIndex];
                     }
                     if (aac->exact) {
                         if (aac->framesSinceIndex == 0) {

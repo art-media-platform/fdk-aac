@@ -232,19 +232,18 @@ static void publish_profile(FMOD_CODEC_STATE* state, ampaac_codec* aac, const ch
 
 /* Sends AMPAAC_BITRATE_TAG when the payload's mean bitrate changed. */
 static void publish_bitrate(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
+    unsigned int       ticksPerSecond = aac->container == AMPAAC_MP4 ? (unsigned int)aac->openRate : 55125u;
     unsigned long long bps;
-    unsigned int       value;
 
-    if (aac->payloadUs == 0) {
+    if (aac->payloadTicks == 0) {
         return;
     }
-    bps = (aac->payloadBytes * 8000000u + aac->payloadUs / 2) / aac->payloadUs;
+    bps = (aac->payloadBytes * 8u * ticksPerSecond + aac->payloadTicks / 2) / aac->payloadTicks;
     if (bps == 0 || bps > 0x7FFFFFFFu || bps == aac->publishedBps) {
         return;
     }
-    value             = (unsigned int)bps;
-    aac->publishedBps = value;
-    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_BITRATE_TAG, &value, sizeof(value), FMOD_TAGDATATYPE_INT, 1);
+    aac->publishedBps = (unsigned int)bps;
+    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_BITRATE_TAG, &aac->publishedBps, sizeof(aac->publishedBps), FMOD_TAGDATATYPE_INT, 1);
 }
 
 static FMOD_RESULT feed_next_au(ampaac_codec* aac) {
@@ -405,9 +404,6 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                     float rate = (float)info->sampleRate;
                     FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_FMOD, (char*)"Sample Rate Change", &rate, sizeof(rate),
                                         FMOD_TAGDATATYPE_FLOAT, 1);
-                }
-                if (aac->container == AMPAAC_ADTS && !aac->exhausted) {
-                    ampaac_adts_retime(aac, info);
                 }
                 aac->sampleRate = info->sampleRate;
                 aac->frameSize  = info->frameSize;
@@ -646,8 +642,7 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     if (aac->container == AMPAAC_MP4) {
         ampaac_mp4_set_trim(aac);
         aac->payloadBytes = aac->mp4.payloadBytes;
-        aac->payloadUs    = (unsigned long long)aac->mp4.samples * (unsigned int)aac->frameSize * 1000000u
-                          / (unsigned int)aac->sampleRate;
+        aac->payloadTicks = (unsigned long long)aac->mp4.samples * (unsigned int)aac->frameSize;
     } else {
         ampaac_adts_reset_index(aac);
         if ((usermode & FMOD_ACCURATETIME) && aac->reader.size != AMPAAC_UNKNOWN) {

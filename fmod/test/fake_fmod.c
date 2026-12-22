@@ -28,6 +28,10 @@ static FMOD_RESULT F_CALL fake_metadata(FMOD_CODEC_STATE* state, FMOD_TAGTYPE ty
         memcpy(&file->lengthTagMs, data, sizeof(unsigned int));
         file->lengthTags++;
     }
+    if (type == FMOD_TAGTYPE_USER && strcmp(name, "AMPAAC_BITRATE_BPS") == 0
+        && datatype == FMOD_TAGDATATYPE_INT && len == sizeof(unsigned int)) {
+        memcpy(&file->bitrateBps, data, sizeof(unsigned int));
+    }
     if (type == FMOD_TAGTYPE_USER && strcmp(name, "AMPAAC_PROFILE") == 0 && datatype == FMOD_TAGDATATYPE_STRING) {
         size_t used = strlen(file->profiles);
         snprintf(file->profiles + used, sizeof(file->profiles) - used, "%s%s", used ? ">" : "", (const char*)data);
