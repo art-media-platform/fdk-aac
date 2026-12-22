@@ -1223,9 +1223,9 @@ static void test_rate_restart(void) {
             }
             res = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
             got = read_frames(&file, pcm, 8192);
-            CHECK(res == FMOD_OK && got == 8192 && max_diff(pcm, whole.pcm, (size_t)got * 2) == 0,
-                  "%s + %s: seek to 0 %s: %d, %u frames, max |diff| %.0f against the first decode", cases[i].first,
-                  cases[i].second, pass ? "after the end" : "while playing", res, got,
+            CHECK(res == FMOD_OK && got == 8192 && file.lastSampleRate == whole.rate && max_diff(pcm, whole.pcm, (size_t)got * 2) == 0,
+                  "%s + %s: seek to 0 %s: %d, %u frames, %.0f Hz (want %d), max |diff| %.0f against the first decode", cases[i].first,
+                  cases[i].second, pass ? "after the end" : "while playing", res, got, file.lastSampleRate, whole.rate,
                   got ? max_diff(pcm, whole.pcm, (size_t)got * 2) : -1.0);
             close_file(&file);
             free(pcm);
@@ -1287,13 +1287,9 @@ static void test_profile_change(void) {
             CHECK(res != FMOD_OK || file.lengthTagMs == frames_to_ms(pass.frames, pass.rate), "%s: length tag %u ms, want %u",
                   what, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
             bps = file.bitrateBps;
-            res = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
-            if (res == FMOD_OK) {
-                res = read_all(&file, 4096, &pass);
-                free(pass.pcm);
-                CHECK(res != FMOD_OK || file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
-                      "%s: replay length tag %u ms, want %u", what, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
-            }
+            res = seek_drain(&file, 0, &pass);
+            CHECK(res != FMOD_OK || file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
+                  "%s: replay length tag %u ms, want %u", what, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
             close_file(&file);
         }
         CHECK(res == FMOD_OK && strcmp(file.profiles, "AAC-LC>HE-AAC>AAC-LC>HE-AAC") == 0,
