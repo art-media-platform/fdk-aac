@@ -180,13 +180,11 @@ static int parse_sample_entry(const box* stsd, ampaac_mp4* mp4) {
     return 0;
 }
 
-static unsigned int media_timescale(const box* mdhd, unsigned long long* duration) {
+static unsigned int media_timescale(const box* mdhd) {
     if (mdhd->size >= 32 && mdhd->data[0] == 1) {
-        *duration = be64(mdhd->data + 24);
         return be32(mdhd->data + 20);
     }
     if (mdhd->size >= 20) {
-        *duration = be32(mdhd->data + 16);
         return be32(mdhd->data + 12);
     }
     return 0;
@@ -357,7 +355,7 @@ static int parse_track(ampaac_codec* aac, const box* trak) {
     if (mp4->objectType != 0x40 && (mp4->objectType < 0x66 || mp4->objectType > 0x68)) {
         return 0;
     }
-    mp4->timescale = media_timescale(&mdhd, &mp4->mediaDuration);
+    mp4->timescale = media_timescale(&mdhd);
     if (mp4->timescale == 0) {
         return 0;
     }
@@ -485,9 +483,8 @@ FMOD_RESULT ampaac_mp4_open(ampaac_codec* aac) {
     }
     {
         box mvhd;
-        unsigned long long unused;
         if (find_box(moov.data, moov.size, FOURCC('m', 'v', 'h', 'd'), &mvhd)) {
-            mp4->movieTimescale = media_timescale(&mvhd, &unused);   /* mvhd shares mdhd's layout here */
+            mp4->movieTimescale = media_timescale(&mvhd);   /* mvhd shares mdhd's layout here */
         }
     }
     cursor = moov.data;

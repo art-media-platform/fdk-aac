@@ -105,7 +105,7 @@ static void index_append(ampaac_codec* aac, unsigned int offset, unsigned int pc
     if (aac->indexLen > 0 && aac->index[aac->indexLen - 1].offset >= offset) {
         return;
     }
-    if (aac->indexLen == aac->indexCap) {
+    if (aac->indexLen == INDEX_CAP) {
         unsigned int keep;
         for (keep = 0; keep * 2 < aac->indexLen; keep++) {
             aac->index[keep] = aac->index[keep * 2];
@@ -195,7 +195,6 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     aac->container      = AMPAAC_ADTS;
     aac->dataStart      = rd->pos + (unsigned int)found;
     aac->meanFrameBytes = frames ? bytes / frames : 0;
-    aac->indexCap       = INDEX_CAP;
     aac->index          = (ampaac_index_entry*)FMOD_CODEC_ALLOC(rd->codec, INDEX_CAP * sizeof(ampaac_index_entry), 16);
     if (!aac->index) {
         return FMOD_ERR_MEMORY;

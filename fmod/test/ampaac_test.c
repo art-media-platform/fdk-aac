@@ -1329,6 +1329,40 @@ static void test_bitrate_ticks(void) {
     CHECK(fake_live_allocations() == 0, "bitrate ticks: %ld allocations leaked", fake_live_allocations());
 }
 
+/* The periodic bitrate check counts handouts across a seek: 128 frames, a seek to 0 and the same 128 again send
+   one tag at the 256th, 37,842 payload bytes over 262,144 samples at 44.1 kHz (50,929 bps). Without a walk
+   budget the open estimates the length from its probe, so the seek's re-estimate sends a length tag. */
+static void test_bitrate_across_seek(void) {
+    blob           src = load("adts_lc_44k_stereo.aac");
+    unsigned int   size;
+    unsigned char* data = repeat_blob(&src, 40, &size);
+    short*         pcm = (short*)malloc((size_t)128 * 1024 * 2 * sizeof(short));
+    unsigned int   saved = ampaac_hop_budget_ms;
+    fake_file      file;
+
+    printf("bitrate across a seek\n");
+    ampaac_hop_budget_ms = 0;
+    fake_file_init(&file, data, size);
+    if (open_file(&file, 0) == FMOD_OK) {
+        unsigned int frames = 128 * 1024 - ((ampaac_codec*)file.state.plugindata)->leadPcm;
+        unsigned int first = read_frames(&file, pcm, frames);
+        int          lengthTags = file.lengthTags;
+        FMOD_RESULT  res = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
+
+        CHECK(first == frames && res == FMOD_OK && file.lengthTags == lengthTags + 1,
+              "%u frames, seek to 0: %d, length tags %d then %d", first, res, lengthTags, file.lengthTags);
+        CHECK(read_frames(&file, pcm, frames) == frames, "short read after the seek");
+        close_file(&file);
+    }
+    ampaac_hop_budget_ms = saved;
+    CHECK(file.bitrateTags == 1 && file.bitrateBps == 50929, "%d bitrate tags, last %u bps, want one of 50929",
+          file.bitrateTags, file.bitrateBps);
+    free(pcm);
+    free(data);
+    free(src.data);
+    CHECK(fake_live_allocations() == 0, "bitrate across a seek: %ld allocations leaked", fake_live_allocations());
+}
+
 /* ADTS seeks: a target within 256 KiB of the last known frame is walked to and lands exactly; a farther one
    is estimated at once, without reading the bytes between (a netstream would wait on each). */
 static void test_far_seek(void) {
@@ -1886,6 +1920,7 @@ int main(int argc, char** argv) {
     test_rate_restart();
     test_profile_change();
     test_bitrate_ticks();
+    test_bitrate_across_seek();
     test_far_seek();
     test_length_estimate();
     test_mp4_tables();

@@ -21,7 +21,7 @@
 #define AMPAAC_SOURCE_REV "unknown"
 #endif
 
-#define PUBLISH_EVERY_AUS 256   /* re-publish a moving length estimate at most this often */
+#define PUBLISH_EVERY_AUS 256   /* periodic length and bitrate checks */
 
 static const char ampaacIdent[] = "ampaac fdk-aac " AMPAAC_SOURCE_REV;
 
@@ -183,7 +183,6 @@ static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     unsigned int ms;
     unsigned int moved;
 
-    aac->framesSincePublish = 0;
     if (aac->container == AMPAAC_ADTS) {
         ampaac_adts_estimate_length(aac);
     }
@@ -280,6 +279,7 @@ static void finish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
 static int hand_out(FMOD_CODEC_STATE* state, ampaac_codec* aac, unsigned int frames) {
     advance(aac, frames);
     if (++aac->framesSincePublish >= PUBLISH_EVERY_AUS) {
+        aac->framesSincePublish = 0;
         publish_length(state, aac);
         publish_bitrate(state, aac);
     } else if (aac->decodedPcm == aac->endPcm) {

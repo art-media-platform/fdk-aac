@@ -87,7 +87,6 @@ typedef struct ampaac_mp4 {
     const unsigned char* asc;             /* AudioSpecificConfig */
     unsigned int         ascSize;
     unsigned int         timescale;       /* mdhd */
-    unsigned long long   mediaDuration;
     unsigned int*        offsets;         /* per access unit */
     const unsigned char* sizes;           /* stsz table (big-endian), NULL when uniform */
     unsigned int         uniform;
@@ -161,7 +160,6 @@ typedef struct ampaac_codec {
     unsigned int          meanFrameBytes;
     unsigned int          pcmPerFrame;   /* output PCM frames per ADTS frame (frameSize * raw blocks) */
     ampaac_index_entry*   index;
-    unsigned int          indexCap;
     unsigned int          indexLen;
     unsigned int          indexStride;
     unsigned int          framesSinceIndex;
