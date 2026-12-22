@@ -272,7 +272,7 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
             int ended = avail < ADTS_MIN_HEADER ? rd->atEnd && rd->pos == at.offset
                 : rd->size != AMPAAC_UNKNOWN && rd->size - rd->pos <= AMPAAC_TRAILER_MAX
                   && resync(aac, 1) == FMOD_ERR_FILE_EOF;
-            if (ended && rd->fault == FMOD_OK && !aac->lengthExact) {
+            if (ended && !aac->lengthExact) {
                 aac->lengthPcm   = at.pcm;
                 aac->lengthFinal = 1;
             }
