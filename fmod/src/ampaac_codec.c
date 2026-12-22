@@ -282,8 +282,7 @@ static int hand_out(FMOD_CODEC_STATE* state, ampaac_codec* aac, unsigned int fra
     if (++aac->framesSincePublish >= PUBLISH_EVERY_AUS) {
         publish_length(state, aac);
         publish_bitrate(state, aac);
-    }
-    if (aac->decodedPcm == aac->endPcm) {
+    } else if (aac->decodedPcm == aac->endPcm) {
         publish_bitrate(state, aac);   /* FMOD stops reading at a declared length: no EOF follows */
     }
     if (aac->discard >= frames) {
@@ -641,8 +640,6 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     aac->leadPcm      = aac->decoderDelay;
     if (aac->container == AMPAAC_MP4) {
         ampaac_mp4_set_trim(aac);
-        aac->payloadBytes = aac->mp4.payloadBytes;
-        aac->payloadTicks = (unsigned long long)aac->mp4.samples * (unsigned int)aac->frameSize;
     } else {
         ampaac_adts_reset_index(aac);
         if ((usermode & FMOD_ACCURATETIME) && aac->reader.size != AMPAAC_UNKNOWN) {

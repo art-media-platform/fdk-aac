@@ -39,7 +39,7 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   that ends inside them declares its exact length, unless its sampling rate or profile changes on the way (the
   walk stops there); a longer one declares an unknown length, so FMOD ends it at the decoder's end of stream.
   Its running estimate is published as the tag `AMPAAC_LENGTH_MS` (`FMOD_TAGTYPE_USER`, 32-bit integer), from
-  the mean frame size of the frames known so far, and becomes exact at the end: a 90 s VBR speech file with a
+  the mean frame size of the frames known so far. A 90 s VBR speech file with a
   quiet opening estimates 97 s at open (the probe's 8 KB alone gave 126 s). A stream without a size gets no
   walk and no estimate. The walk needs a server with Range support: it reads past what FMOD can rewind without
   one, and the rewind that follows is a seek. Measured on FMOD 2.03.14: a sized ADTS stream from a server that
@@ -105,13 +105,11 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   STREAM; raise both with `FMOD_Thread_SetAttributes` before the first System is created (192 KiB leaves 3.9×).
 
 FMOD reports a sound opened by a plugin codec as `FMOD_SOUND_TYPE_UNKNOWN`.
-Two more `FMOD_TAGTYPE_USER` tags describe the stream. `AMPAAC_PROFILE` (string: `AAC-LC`, `HE-AAC`, `HE-AACv2`,
-`xHE-AAC`, else `AAC`) is sent at open, and again whenever a clean frame shows another profile, at the same rate or
-another (implicit SBR or PS surfacing later, a stream that changes profile, a seek back across a change).
-`AMPAAC_BITRATE_BPS` (32-bit integer) is the mean bitrate of the access units alone, without the container, cover art
-or ADTS headers and CRCs: M4A sends it once at open (the sample table over the samples' duration); ADTS sends its
-running mean with the length estimate and its last value at the end. The ADTS mean covers the frames decoded so far,
-each timed at its own format, so a region replayed after a seek counts again and a region skipped counts not at all.
+Two `FMOD_TAGTYPE_USER` tags describe the audio. `AMPAAC_PROFILE` (string) reports `AAC-LC`, `HE-AAC`, `HE-AACv2`,
+`xHE-AAC` or `AAC` at open. Clean frames update it after startup, even at unchanged Hz. Drain frames are ignored.
+`AMPAAC_BITRATE_BPS` (32-bit integer) measures access-unit payload alone, excluding headers, CRCs and cover art.
+M4A reports the encoded average at open. ADTS checks its running mean every 256 handouts and at the end,
+sending changes only. Each frame uses its own duration. Replayed regions count again and skipped regions do not.
 
 ## Registering
 

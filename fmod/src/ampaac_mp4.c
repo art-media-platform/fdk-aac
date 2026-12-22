@@ -309,6 +309,7 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
     if (!mp4->offsets) {
         return 0;
     }
+    aac->payloadBytes = 0;
     for (run = 0; run < runs && sample < count; run++) {
         const unsigned char* r = stsc->data + 8 + run * 12;
         unsigned int first = be32(r);
@@ -328,7 +329,7 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
                     return sample > 0;
                 }
                 mp4->offsets[sample++] = (unsigned int)offset;
-                mp4->payloadBytes += size;
+                aac->payloadBytes += size;
                 offset += size;
             }
         }
@@ -534,6 +535,7 @@ void ampaac_mp4_set_trim(ampaac_codec* aac) {
     unsigned int       rate = (unsigned int)aac->sampleRate;
     unsigned int       delay = aac->decoderDelay;   /* the drain restores these at the end */
 
+    aac->payloadTicks = total;
     if (mp4->hasEdit && mp4->movieTimescale) {
         lead   = scale_samples(mp4->editMediaTime, rate, mp4->timescale);
         length = scale_samples(mp4->editDuration, rate, mp4->movieTimescale);

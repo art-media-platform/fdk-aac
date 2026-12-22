@@ -1,10 +1,8 @@
 /*
  * ampaac — ADTS container: probe, frame walk, resync, seek index and length estimate.
  *
- * ADTS carries no index, and FMOD ends a stream at the length declared at open (playing on past the data
- * or cutting the tail), so ADTS declares its length unknown and FMOD ends at the decoder's EOF. The seek index maps
- * file offsets to PCM exactly: frames are fed one at a time while decoding, and a seek walks frame headers
- * forward (no decode) within a time budget. Past what is walked, positions are estimated.
+ * A complete header walk declares the length at open. Otherwise FMOD reads to decoder EOF.
+ * Seeks walk headers from indexed offsets within a time budget and estimate beyond the walk.
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L   /* clock_gettime under strict C11 */

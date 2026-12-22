@@ -92,7 +92,6 @@ typedef struct ampaac_mp4 {
     const unsigned char* sizes;           /* stsz table (big-endian), NULL when uniform */
     unsigned int         uniform;
     unsigned int         samples;         /* access units */
-    unsigned long long   payloadBytes;    /* total size of those access units */
     const unsigned char* sync;            /* stss table (1-based, big-endian), NULL when every AU syncs */
     unsigned int         syncCount;
     int                  usac;            /* AOT 42: decoding restarts only at a sync sample (stss) */

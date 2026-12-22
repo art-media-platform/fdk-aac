@@ -23,6 +23,7 @@ import tempfile
 import time
 import urllib.request
 import wave
+from fractions import Fraction
 from pathlib import Path
 
 PRIORITY = "1000"          # the client's registration priority (after WAV and Ogg, before FLAC and MPEG)
@@ -40,7 +41,6 @@ ADTS_TAIL_MS = 200         # ADTS carries no gapless data: encoder priming + las
 END_SLACK_MS = 150         # last polled position vs. the end (5 ms polls, 1024-sample mixer blocks)
 SEEK_TO_MS = 2000          # fmod_harness seeks 1 s into playback
 ADTS_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
-BITRATE_TOLERANCE = {".m4a": 0.001, ".aac": 0.0005}  # MP4: exact at open; ADTS: the running mean at the end
 # adts_lc_44k_silence.aac's frame with sampling frequency index 3 (48 kHz)
 SILENT_48K = bytes.fromhex("fff94ca001a00021000340681c")
 RESTART_AT_S = 4.0         # past the same-rate sequence's change at 1.9 s
@@ -123,14 +123,14 @@ def payload(path):
     track's stsz and stts."""
     data = Path(path).read_bytes()
     if path.suffix == ".aac":
-        at, size, seconds = 0, 0, 0.0
+        at, size, seconds = 0, 0, 0
         while at + 7 <= len(data) and data[at] == 0xFF and data[at + 1] & 0xF0 == 0xF0:
             blocks = (data[at + 6] & 3) + 1
             # protected: a header CRC and, with N > 1 blocks, N - 1 block positions and N block CRCs
             header = 7 if data[at + 1] & 1 else 9 + (4 * blocks - 2 if blocks > 1 else 0)
             length = ((data[at + 3] & 3) << 11) | (data[at + 4] << 3) | (data[at + 5] >> 5)
             size += length - header
-            seconds += 1024 * blocks / ADTS_RATES[(data[at + 2] >> 2) & 0xF]
+            seconds += Fraction(1024 * blocks, ADTS_RATES[(data[at + 2] >> 2) & 0xF])
             at += length
         return size, seconds
 
@@ -156,7 +156,7 @@ def payload(path):
         uniform, count = struct.unpack(">II", stsz[4:12])
         size = uniform * count or sum(struct.unpack(f">{count}I", stsz[12:12 + 4 * count]))
         runs = struct.unpack(f">{2 * struct.unpack('>I', stts[4:8])[0]}I", stts[8:])
-        return size, sum(runs[i] * runs[i + 1] for i in range(0, len(runs), 2)) / timescale
+        return size, Fraction(sum(runs[i] * runs[i + 1] for i in range(0, len(runs), 2)), timescale)
     return None, None
 
 
@@ -172,16 +172,15 @@ def check_tags(report, name, path, fields, want=None):
     want = want or [expected_profile(name)] * 2
     report.check(name, "profile", profiles == want, f"AMPAAC_PROFILE at open, at the end: {profiles} (want {want})")
     size, seconds = payload(path)
-    want_bps = size * 8 / seconds
+    want_bps = int(size * 8 / seconds + Fraction(1, 2))
     at_open, at_end = fields.get("bitrate_open_bps"), number(fields, "bitrate_end_bps")
-    tolerance = BITRATE_TOLERANCE[path.suffix]
-    ok = at_end is not None and abs(at_end - want_bps) <= want_bps * tolerance
+    ok = at_end == want_bps
     if path.suffix == ".m4a":
         ok = ok and at_open == str(at_end)
     else:
         ok = ok and at_open == "-"   # these short streams reach no publication before the end
     report.check(name, "bitrate", ok, f"AMPAAC_BITRATE_BPS at open {at_open}, at the end {at_end}; payload {size} B over "
-                 f"{seconds * 1000:.1f} ms = {want_bps:.0f} bps (within {tolerance:.2%})")
+                 f"{float(seconds * 1000):.1f} ms = {want_bps} bps")
 
 
 def expected(name):

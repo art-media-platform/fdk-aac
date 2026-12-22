@@ -132,7 +132,7 @@ static void report_length(FMOD_SOUND* sound, const char* when) {
 /* The codec's profile and payload bitrate tags ("-" when absent). */
 static void report_format_tags(FMOD_SOUND* sound, const char* when) {
     char         profile[32] = "-";
-    char         bps[16] = "-";
+    char         bps[16] = "invalid";
     unsigned int value;
     FMOD_TAG     tag;
     if (p_FMOD_Sound_GetTag(sound, "AMPAAC_PROFILE", 0, &tag) == FMOD_OK
@@ -141,8 +141,10 @@ static void report_format_tags(FMOD_SOUND* sound, const char* when) {
         memcpy(profile, tag.data, tag.datalen);
         profile[tag.datalen - 1] = 0;
     }
-    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_BITRATE_BPS", 0, &tag) == FMOD_OK
-        && tag.type == FMOD_TAGTYPE_USER && tag.datatype == FMOD_TAGDATATYPE_INT && tag.datalen == sizeof(value)) {
+    FMOD_RESULT result = p_FMOD_Sound_GetTag(sound, "AMPAAC_BITRATE_BPS", 0, &tag);
+    if (result == FMOD_ERR_TAGNOTFOUND) {
+        strcpy(bps, "-");
+    } else if (result == FMOD_OK && tag.type == FMOD_TAGTYPE_USER && tag.datatype == FMOD_TAGDATATYPE_INT && tag.datalen == sizeof(value)) {
         memcpy(&value, tag.data, sizeof(value));
         snprintf(bps, sizeof(bps), "%u", value);
     }
