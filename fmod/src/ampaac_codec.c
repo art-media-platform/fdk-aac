@@ -356,8 +356,7 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                 aac->drainLeft = 0;
                 continue;
             }
-            if ((!IS_OUTPUT_VALID(err) && IS_INIT_ERROR(err)) || err == AAC_DEC_OUT_OF_MEMORY
-                || err == AAC_DEC_INVALID_HANDLE || ++failures > 16) {
+            if (IS_INIT_ERROR(err) || err == AAC_DEC_OUT_OF_MEMORY || ++failures > 16) {
                 WARN(state, "decoder error 0x%x; ending the stream", (unsigned int)err);
                 aac->exhausted = 1;
                 aac->drainLeft = 0;
