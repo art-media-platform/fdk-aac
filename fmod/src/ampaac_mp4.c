@@ -328,6 +328,7 @@ static int build_offsets(ampaac_codec* aac, const box* stsc, const box* stco, in
                     return sample > 0;
                 }
                 mp4->offsets[sample++] = (unsigned int)offset;
+                mp4->payloadBytes += size;
                 offset += size;
             }
         }

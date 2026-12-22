@@ -38,6 +38,8 @@ CONTROL_MS = 2000
 ADTS_TAIL_MS = 200         # ADTS carries no gapless data: encoder priming + last-frame padding play
 END_SLACK_MS = 150         # last polled position vs. the end (5 ms polls, 1024-sample mixer blocks)
 SEEK_TO_MS = 2000          # fmod_harness seeks 1 s into playback
+ADTS_RATES = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
+BITRATE_TOLERANCE = {".m4a": 0.001, ".aac": 0.005}   # MP4: exact at open; ADTS: the running mean at the end
 
 
 class Report:
@@ -112,6 +114,68 @@ def opened(report, subject, fields, errors, want_type, want_channels, ampaac=Tru
     return ready
 
 
+def payload(path):
+    """Bytes and seconds of a fixture's access units, from its own tables: ADTS frame headers, or the first sound
+    track's stsz and stts."""
+    data = Path(path).read_bytes()
+    if path.suffix == ".aac":
+        at, size, seconds = 0, 0, 0.0
+        while at + 7 <= len(data) and data[at] == 0xFF and data[at + 1] & 0xF0 == 0xF0:
+            header = 7 if data[at + 1] & 1 else 9
+            length = ((data[at + 3] & 3) << 11) | (data[at + 4] << 3) | (data[at + 5] >> 5)
+            size += length - header
+            seconds += 1024 * ((data[at + 6] & 3) + 1) / ADTS_RATES[(data[at + 2] >> 2) & 0xF]
+            at += length
+        return size, seconds
+
+    def boxes(buf):
+        at = 0
+        while at + 8 <= len(buf):
+            length, kind = struct.unpack(">I4s", buf[at:at + 8])
+            yield kind.decode("latin-1"), buf[at + 8:at + length]
+            at += length
+
+    def child(buf, kind):
+        return next((body for name, body in boxes(buf) if name == kind), b"")
+
+    moov = child(data, "moov")
+    for name, trak in boxes(moov):
+        mdia = child(trak, "mdia") if name == "trak" else b""
+        if child(mdia, "hdlr")[8:12] != b"soun":
+            continue
+        mdhd = child(mdia, "mdhd")
+        timescale = struct.unpack(">I", mdhd[20:24] if mdhd[0] == 1 else mdhd[12:16])[0]
+        stbl = child(child(mdia, "minf"), "stbl")
+        stsz, stts = child(stbl, "stsz"), child(stbl, "stts")
+        uniform, count = struct.unpack(">II", stsz[4:12])
+        size = uniform * count or sum(struct.unpack(f">{count}I", stsz[12:12 + 4 * count]))
+        runs = struct.unpack(f">{2 * struct.unpack('>I', stts[4:8])[0]}I", stts[8:])
+        return size, sum(runs[i] * runs[i + 1] for i in range(0, len(runs), 2)) / timescale
+    return None, None
+
+
+def expected_profile(name):
+    """The profile make_fixtures.py encoded (afconvert aac, aach, aacp)."""
+    if "_hev2_" in name:
+        return "HE-AACv2"
+    return "HE-AAC" if "_he_" in name else "AAC-LC"
+
+
+def check_tags(report, name, path, fields):
+    profiles = [fields.get(f"profile_{when}") for when in ("open", "end")]
+    want = expected_profile(name)
+    report.check(name, "profile", profiles == [want, want], f"AMPAAC_PROFILE at open, at the end: {profiles} (want {want})")
+    size, seconds = payload(path)
+    want_bps = size * 8 / seconds
+    at_open, at_end = number(fields, "bitrate_open_bps"), number(fields, "bitrate_end_bps")
+    tolerance = BITRATE_TOLERANCE[path.suffix]
+    ok = at_end is not None and abs(at_end - want_bps) <= want_bps * tolerance
+    if path.suffix == ".m4a":
+        ok = ok and at_open == at_end
+    report.check(name, "bitrate", ok, f"AMPAAC_BITRATE_BPS at open {at_open}, at the end {at_end}; payload {size} B over "
+                 f"{seconds * 1000:.1f} ms = {want_bps:.0f} bps (within {tolerance:.1%})")
+
+
 def expected(name):
     """Content length (ms) and FMOD channel count of a fixture."""
     if name in LAYOUTS:
@@ -124,6 +188,7 @@ def check_play(report, args, name):
     fields, errors = harness(args, "play", name)
     if not opened(report, name, fields, errors, TYPE_PLUGIN, channels):
         return
+    check_tags(report, name, args.media / name, fields)
     declared = number(fields, "length_open_ms")
     tag_end = number(fields, "tag_end_ms")
     if name.endswith(".m4a"):
@@ -194,7 +259,7 @@ def main():
         print(done.stdout + done.stderr)
 
     scratch = tempfile.TemporaryDirectory(prefix="harness_check-")
-    media = Path(scratch.name) / "media"
+    media = args.media = Path(scratch.name) / "media"
     shutil.copytree(fixtures, media)
     write_control(media / "control_1k_48k.wav")
     server = subprocess.Popen([sys.executable, str(Path(__file__).with_name("serve_range.py")), str(media), str(PORT),

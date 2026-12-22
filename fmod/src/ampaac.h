@@ -30,6 +30,8 @@
 #define AMPAAC_CONCEAL_LIMIT_MS 10000u /* ADTS of unknown size: consecutive concealed output that ends it */
 #define AMPAAC_LENGTH_TAG    "AMPAAC_LENGTH_MS"   /* FMOD_TAGTYPE_USER, INT: length estimate for a stream
                                                      FMOD reports as unknown length */
+#define AMPAAC_PROFILE_TAG   "AMPAAC_PROFILE"     /* FMOD_TAGTYPE_USER, STRING: AAC-LC, HE-AAC, HE-AACv2, xHE-AAC or AAC */
+#define AMPAAC_BITRATE_TAG   "AMPAAC_BITRATE_BPS" /* FMOD_TAGTYPE_USER, INT: mean bits/s of the access units alone */
 #define AMPAAC_UNKNOWN       0xFFFFFFFFu
 
 /* Reader over FMOD's codec file functions: a read-ahead window positioned anywhere in the file. */
@@ -90,6 +92,7 @@ typedef struct ampaac_mp4 {
     const unsigned char* sizes;           /* stsz table (big-endian), NULL when uniform */
     unsigned int         uniform;
     unsigned int         samples;         /* access units */
+    unsigned long long   payloadBytes;    /* total size of those access units */
     const unsigned char* sync;            /* stss table (1-based, big-endian), NULL when every AU syncs */
     unsigned int         syncCount;
     int                  usac;            /* AOT 42: decoding restarts only at a sync sample (stss) */
@@ -133,6 +136,10 @@ typedef struct ampaac_codec {
     int                   lengthFinal;   /* lengthPcm is the decoded total at the end of the stream */
     unsigned int          publishedMs;   /* last AMPAAC_LENGTH_TAG value sent, 0 if none */
     unsigned int          framesSincePublish;
+    unsigned long long    payloadBytes;  /* access-unit bytes behind AMPAAC_BITRATE_TAG */
+    unsigned long long    payloadUs;     /* their duration */
+    unsigned int          publishedBps;  /* last AMPAAC_BITRATE_TAG value sent, 0 if none */
+    const char*           publishedProfile;   /* last AMPAAC_PROFILE_TAG value sent, NULL if none */
     unsigned int          discard;       /* PCM frames still to drop (seek pre-roll and in-frame offset) */
     unsigned int          decodeFlags;   /* flags for the next aacDecoder_DecodeFrame */
     int                   exhausted;     /* no more access units */

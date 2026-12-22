@@ -128,6 +128,22 @@ static void report_length(FMOD_SOUND* sound, const char* when) {
     printf("length_%s_pcm=%u length_%s_ms=%u tag_%s_ms=%u\n", when, pcm, when, ms, when, tagMs);
 }
 
+/* The codec's profile and payload bitrate tags ("-" and 0 when absent). */
+static void report_format_tags(FMOD_SOUND* sound, const char* when) {
+    char         profile[32] = "-";
+    unsigned int bps = 0;
+    FMOD_TAG     tag;
+    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_PROFILE", 0, &tag) == FMOD_OK && tag.datatype == FMOD_TAGDATATYPE_STRING
+        && tag.datalen > 0 && tag.datalen <= sizeof(profile)) {
+        memcpy(profile, tag.data, tag.datalen);
+        profile[tag.datalen - 1] = 0;
+    }
+    if (p_FMOD_Sound_GetTag(sound, "AMPAAC_BITRATE_BPS", 0, &tag) == FMOD_OK && tag.datalen == sizeof(bps)) {
+        memcpy(&bps, tag.data, sizeof(bps));
+    }
+    printf("profile_%s=%s bitrate_%s_bps=%u\n", when, profile, when, bps);
+}
+
 /* Plays until the channel stops (FmodPlayer: READY and the channel stopped = end of track), logging each
    change of the sound's open state, starving flag, and getOpenState result. `action` is "seek" (at 1.0 s),
    "pause" (at 2.0 s, for ms), "seekdown" (seek at 1.0 s, then release the System), or NULL. Returns 1 when
@@ -330,6 +346,7 @@ int main(int argc, char** argv) {
     p_FMOD_Sound_GetFormat(sound, &type, &format, &channels, &bits);
     printf("type=%d format=%d channels=%d bits=%d\n", (int)type, (int)format, channels, bits);
     report_length(sound, "open");
+    report_format_tags(sound, "open");
 
     if (strcmp(scenario, "open") == 0) {
         goto done;
@@ -354,6 +371,7 @@ int main(int argc, char** argv) {
         return 0;   /* seekdown released the System */
     }
     report_length(sound, "end");
+    report_format_tags(sound, "end");
     printf("total_s=%.3f\n", now() - started);
 
 done:

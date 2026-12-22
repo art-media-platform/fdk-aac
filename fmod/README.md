@@ -105,6 +105,11 @@ codec's data ends sooner, cuts the tail when the data runs longer, and never ask
   STREAM; raise both with `FMOD_Thread_SetAttributes` before the first System is created (192 KiB leaves 3.9×).
 
 FMOD reports a sound opened by a plugin codec as `FMOD_SOUND_TYPE_UNKNOWN`.
+Two more `FMOD_TAGTYPE_USER` tags describe the stream. `AMPAAC_PROFILE` (string: `AAC-LC`, `HE-AAC`, `HE-AACv2`,
+`xHE-AAC`, else `AAC`) is sent at open, and again if implicit SBR or PS surfaces later. `AMPAAC_BITRATE_BPS` (32-bit
+integer) is the mean bitrate of the access units alone, without the container, cover art or ADTS headers: M4A sends it
+once at open (the sample table over the samples' duration); ADTS sends its running mean with the length estimate and
+its last value at the end.
 
 ## Registering
 

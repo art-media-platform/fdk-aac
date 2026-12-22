@@ -203,6 +203,50 @@ static void publish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
     TRACE("length tag %u ms%s", ms, aac->lengthExact ? " (exact)" : "");
 }
 
+/* The stream's AAC profile; implicit SBR and PS show only in the decoder's flags. */
+static const char* profile_name(const CStreamInfo* info) {
+    if (info->aot == AOT_USAC) {
+        return "xHE-AAC";
+    }
+    if (info->aot != AOT_AAC_LC) {
+        return "AAC";
+    }
+    if (info->flags & AC_PS_PRESENT) {
+        return "HE-AACv2";
+    }
+    if (info->extAot == AOT_SBR || (info->flags & AC_SBR_PRESENT)) {
+        return "HE-AAC";
+    }
+    return "AAC-LC";
+}
+
+/* Sends AMPAAC_PROFILE_TAG when the profile changed (implicit SBR can surface after open). */
+static void publish_profile(FMOD_CODEC_STATE* state, ampaac_codec* aac, const char* profile) {
+    if (profile == aac->publishedProfile) {
+        return;
+    }
+    aac->publishedProfile = profile;
+    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_PROFILE_TAG, (void*)profile, (unsigned int)strlen(profile) + 1,
+                        FMOD_TAGDATATYPE_STRING, 1);
+}
+
+/* Sends AMPAAC_BITRATE_TAG when the payload's mean bitrate changed. */
+static void publish_bitrate(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
+    unsigned long long bps;
+    unsigned int       value;
+
+    if (aac->payloadUs == 0) {
+        return;
+    }
+    bps = (aac->payloadBytes * 8000000u + aac->payloadUs / 2) / aac->payloadUs;
+    if (bps == 0 || bps > 0x7FFFFFFFu || bps == aac->publishedBps) {
+        return;
+    }
+    value             = (unsigned int)bps;
+    aac->publishedBps = value;
+    FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_USER, (char*)AMPAAC_BITRATE_TAG, &value, sizeof(value), FMOD_TAGDATATYPE_INT, 1);
+}
+
 static FMOD_RESULT feed_next_au(ampaac_codec* aac) {
     unsigned int auLen = 0;
     FMOD_RESULT  res = aac->container == AMPAAC_MP4 ? ampaac_mp4_next(aac, &auLen) : ampaac_adts_next(aac, &auLen);
@@ -238,6 +282,10 @@ static int hand_out(FMOD_CODEC_STATE* state, ampaac_codec* aac, unsigned int fra
     advance(aac, frames);
     if (++aac->framesSincePublish >= PUBLISH_EVERY_AUS) {
         publish_length(state, aac);
+        publish_bitrate(state, aac);
+    }
+    if (aac->decodedPcm == aac->endPcm) {
+        publish_bitrate(state, aac);   /* FMOD stops reading at a declared length: no EOF follows */
     }
     if (aac->discard >= frames) {
         aac->discard -= frames;
@@ -283,6 +331,7 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                     continue;
                 }
                 finish_length(state, aac);
+                publish_bitrate(state, aac);
                 return FMOD_ERR_FILE_EOF;
             }
             flags        = AACDEC_FLUSH;
@@ -356,6 +405,7 @@ static FMOD_RESULT decode_next(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
                     float rate = (float)info->sampleRate;
                     FMOD_CODEC_METADATA(state, FMOD_TAGTYPE_FMOD, (char*)"Sample Rate Change", &rate, sizeof(rate),
                                         FMOD_TAGDATATYPE_FLOAT, 1);
+                    publish_profile(state, aac, profile_name(info));
                 }
                 aac->sampleRate = info->sampleRate;
                 aac->frameSize  = info->frameSize;
@@ -514,6 +564,8 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     unsigned int         pos = 0;
     ampaac_format        format;
     FMOD_RESULT          res;
+    const CStreamInfo*   info;
+    const char*          profile;
     unsigned int         tagEnd;
     int                  tagged;
 
@@ -557,7 +609,7 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
         return fail_open(state, res);
     }
     if (aac->container == AMPAAC_MP4) {
-        CStreamInfo* info = aacDecoder_GetStreamInfo(aac->decoder);
+        info          = aacDecoder_GetStreamInfo(aac->decoder);
         aac->mp4.usac = info && info->aot == AOT_USAC;
     }
 
@@ -581,10 +633,15 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     /* fdk's output trails the reference decoder model by outputDelay (filterbank delay plus the limiter's
        lookahead): 1685 samples for AAC-LC at 44.1 kHz, 3730 for HE-AAC at 48 kHz. The lead trims it (and
        the container's priming) so output lines up with the encoder's input; the drain restores the tail. */
-    aac->decoderDelay = aacDecoder_GetStreamInfo(aac->decoder)->outputDelay;
+    info              = aacDecoder_GetStreamInfo(aac->decoder);
+    profile           = profile_name(info);
+    aac->decoderDelay = info->outputDelay;
     aac->leadPcm      = aac->decoderDelay;
     if (aac->container == AMPAAC_MP4) {
         ampaac_mp4_set_trim(aac);
+        aac->payloadBytes = aac->mp4.payloadBytes;
+        aac->payloadUs    = (unsigned long long)aac->mp4.samples * (unsigned int)aac->frameSize * 1000000u
+                          / (unsigned int)aac->sampleRate;
     } else {
         ampaac_adts_reset_index(aac);
         if ((usermode & FMOD_ACCURATETIME) && aac->reader.size != AMPAAC_UNKNOWN) {
@@ -622,6 +679,8 @@ static FMOD_RESULT F_CALL codec_open(FMOD_CODEC_STATE* state, FMOD_MODE usermode
     state->waveformat   = &aac->waveformat;
     state->numsubsounds = 0;
     publish_length(state, aac);
+    publish_profile(state, aac, profile);
+    publish_bitrate(state, aac);
 
     TRACE("open %s size=%u rate=%d ch=%d frame=%d lengthpcm=%u estimate=%u lead=%u mode=0x%x",
           aac->container == AMPAAC_MP4 ? "mp4" : "adts", aac->reader.size, aac->sampleRate, aac->channels,

@@ -234,6 +234,10 @@ FMOD_RESULT ampaac_adts_next(ampaac_codec* aac, unsigned int* auLen) {
                     memcpy(aac->au, p, hdr.frameLength);
                     *auLen = hdr.frameLength;
                     aac->pcmPerFrame = (unsigned int)aac->frameSize * hdr.rawBlocks;
+                    if (aac->sampleRate > 0) {
+                        aac->payloadBytes += hdr.frameLength - hdr.headerLength;
+                        aac->payloadUs    += (unsigned long long)aac->pcmPerFrame * 1000000u / (unsigned int)aac->sampleRate;
+                    }
                     if (aac->exact) {
                         if (aac->framesSinceIndex == 0) {
                             index_append(aac, offset, aac->decodedPcm);
