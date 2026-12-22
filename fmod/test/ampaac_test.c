@@ -1004,6 +1004,17 @@ static unsigned int read_frames(fake_file* file, short* pcm, unsigned int frames
     return total;
 }
 
+/* Seeks to PCM position `pcm` and reads to EOF; out->frames counts the frames read. */
+static FMOD_RESULT seek_drain(fake_file* file, unsigned int pcm, decoded* out) {
+    FMOD_RESULT res = codec()->setposition(&file->state, 0, pcm, FMOD_TIMEUNIT_PCM);
+
+    if (res == FMOD_OK) {
+        res = read_all(file, 4096, out);
+        free(out->pcm);
+    }
+    return res;
+}
+
 /* One failed read (a transient 503) is retried at once: the decode matches a clean one. A timeout is not
    retried: its error stands. */
 static void test_retry(void) {
@@ -1442,13 +1453,13 @@ static void test_far_seek(void) {
     CHECK(fake_live_allocations() == 0, "far seek: %ld allocations leaked", fake_live_allocations());
 }
 
-/* A long ADTS stream that opens quietly (VBR: 4 s of 13-byte silence frames, then 120 s of ~157-byte tone frames):
-   the length estimate at open comes from the first 128 KiB the open walks, not the probe's 8 KB, which held
-   mostly silence and put the length at about 4x. */
+/* A long ADTS stream that opens quietly (VBR: 4 s of 13-byte silence frames, then 120 s of ~157-byte tone frames,
+   with 3 junk bytes past the open's walk): the length estimate at open comes from the first 128 KiB the open
+   walks, not the probe's 8 KB, which held mostly silence and put the length at about 4x. */
 static void test_length_estimate(void) {
     blob           silence = load("adts_lc_44k_silence.aac");
     blob           tone = load("adts_lc_44k_stereo.aac");
-    unsigned int   size = silence.size * 2 + tone.size * 40;
+    unsigned int   size = silence.size * 2 + tone.size * 40 + 3;
     unsigned char* data = (unsigned char*)malloc(size);
     unsigned int   at = 0;
     unsigned int   n;
@@ -1457,13 +1468,18 @@ static void test_length_estimate(void) {
     fake_file      file;
     FMOD_RESULT    res;
     FMOD_RESULT    replay;
-    unsigned int   farMs = 0;
+    unsigned int   farMs;
 
     printf("length estimate\n");
+    memset(&pass, 0, sizeof(pass));
     for (n = 0; n < 2; n++, at += silence.size) {
         memcpy(data + at, silence.data, silence.size);
     }
     for (n = 0; n < 40; n++, at += tone.size) {
+        if (n == 10) {
+            memcpy(data + at, "abc", 3);
+            at += 3;
+        }
         memcpy(data + at, tone.data, tone.size);
     }
     res = decode_blob(data, size, 4096, &whole);
@@ -1476,23 +1492,16 @@ static void test_length_estimate(void) {
         CHECK(file.lengthTags > 0 && fabs((double)file.lengthTagMs - truth) < truth * 0.25,
               "quiet-opening ADTS: length tag at open %u ms, decoded %.0f ms (want within 25 %%)", file.lengthTagMs,
               truth);
-        /* A far seek's end leaves an estimate; a replay from 0 to the end replaces it with the decoded total. */
-        replay = codec()->setposition(&file.state, 0, 100 * 44100, FMOD_TIMEUNIT_PCM);
+        /* A far seek's end leaves an estimate; a replay from 0 to the end, resyncing past the junk, replaces it
+           with the decoded total. */
+        replay = seek_drain(&file, 100 * 44100, &pass);
+        farMs  = file.lengthTagMs;
         if (replay == FMOD_OK) {
-            replay = read_all(&file, 4096, &pass);
-            free(pass.pcm);
-            farMs = file.lengthTagMs;
+            replay = seek_drain(&file, 0, &pass);
         }
-        if (replay == FMOD_OK) {
-            replay = codec()->setposition(&file.state, 0, 0, FMOD_TIMEUNIT_PCM);
-        }
-        if (replay == FMOD_OK) {
-            replay = read_all(&file, 4096, &pass);
-            free(pass.pcm);
-        }
-        CHECK(replay == FMOD_OK && file.lengthTagMs == frames_to_ms(whole.frames, whole.rate),
+        CHECK(replay == FMOD_OK && file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
               "quiet-opening ADTS: far seek, then a replay from 0: %d, length tag %u ms, then %u (want %u)", replay, farMs,
-              file.lengthTagMs, frames_to_ms(whole.frames, whole.rate));
+              file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
         close_file(&file);
     }
     if (res == FMOD_OK) {
@@ -1732,13 +1741,15 @@ static void test_stream_boundaries(void) {
 
         for (i = 0; i < 3; i++) {
             unsigned int   size = i == 0 ? he.size + lc.size : 89 * quiet + 2 * he.size;
-            unsigned char* data = (unsigned char*)malloc(size);
+            unsigned char* data = (unsigned char*)calloc(size + 160, 1);   /* 160 zero bytes past it: a trailer */
             unsigned int   n;
             decoded        sized;
             decoded        control;
+            decoded        pass;
             FMOD_RESULT    controlRes = FMOD_ERR_INTERNAL;
 
             memset(&control, 0, sizeof(control));
+            memset(&pass, 0, sizeof(pass));
             if (i == 0) {
                 memcpy(data, he.data, he.size);
                 memcpy(data + he.size, lc.data, lc.size);
@@ -1765,6 +1776,41 @@ static void test_stream_boundaries(void) {
                   "%s ADTS: %d, declared %u, %u frames, length tag %u ms; unsized %d, %u frames (%u ms)", names[i], res,
                   sized.declaredLength, sized.frames, sized.tagAtEndMs, controlRes, control.frames,
                   frames_to_ms(control.frames, control.rate));
+
+            /* LC then implicit HE: a full replay after a partial decode and a seek counts the length; a later seek's
+               header walk, to the end or to a trailer, leaves a decoded length standing. */
+            fake_file_init(&file, data, size);
+            if (i == 1 && open_file(&file, 0) == FMOD_OK) {
+                short*       head = (short*)malloc((size_t)24000 * 2 * sizeof(short));
+                unsigned int partial = read_frames(&file, head, 24000);
+                FMOD_RESULT  step = seek_drain(&file, 192000, &pass);
+                unsigned int firstMs = file.lengthTagMs;
+
+                if (step == FMOD_OK) {
+                    step = seek_drain(&file, 0, &pass);
+                }
+                CHECK(partial == 24000 && step == FMOD_OK && file.lengthTagMs == frames_to_ms(pass.frames, pass.rate),
+                      "%s ADTS: partial decode, seek, replay from 0: %d, length tag %u ms, then %u (want %u)", names[i],
+                      step, firstMs, file.lengthTagMs, frames_to_ms(pass.frames, pass.rate));
+                free(head);
+                close_file(&file);
+            }
+            for (n = 0; i == 1 && n <= 160; n += 160) {
+                fake_file_init(&file, data, size + n);
+                if (open_file(&file, 0) == FMOD_OK) {
+                    FMOD_RESULT  step = read_all(&file, 4096, &pass);
+                    unsigned int decodedMs = file.lengthTagMs;
+
+                    free(pass.pcm);
+                    if (step == FMOD_OK) {
+                        step = codec()->setposition(&file.state, 0, 342144, FMOD_TIMEUNIT_PCM);
+                    }
+                    CHECK(step == FMOD_OK && decodedMs == frames_to_ms(pass.frames, pass.rate) && file.lengthTagMs == decodedMs,
+                          "%s ADTS + %u-byte trailer: full decode %u ms (%u frames), then a seek to 342144: %d, length tag %u ms",
+                          names[i], n, decodedMs, pass.frames, step, file.lengthTagMs);
+                    close_file(&file);
+                }
+            }
             free(sized.pcm);
             free(control.pcm);
             free(data);
@@ -1901,9 +1947,7 @@ static void test_stream_boundaries(void) {
     CHECK(fake_live_allocations() == 0, "stream boundaries: %ld allocations leaked", fake_live_allocations());
 }
 
-/* FMOD_ACCURATETIME near FMOD's 32-bit PCM positions. 4,194,303 AAC-LC frames (27 h at 44.1 kHz) end
-   at 2^32 - 1024 samples, and the decoder's lead (1,685 samples) takes the end the decode pads to past 2^32: an exact
-   length must leave that end unwrapped. One frame more meets the walk's 2^32 guard itself. */
+/* The lead stops the walk before the PCM limit. The length tag saturates there. */
 static void test_pcm_range(void) {
     blob         one      = load("adts_lc_44k_silence.aac");
     unsigned int frameLen = ((one.data[3] & 3u) << 11) | ((unsigned int)one.data[4] << 3) | (one.data[5] >> 5);
@@ -1925,13 +1969,11 @@ static void test_pcm_range(void) {
         CHECK(res == FMOD_OK, "ACCURATETIME over %u LC frames: open %d", counts[c], res);
         if (res == FMOD_OK) {
             ampaac_codec* aac = (ampaac_codec*)file.state.plugindata;
+            unsigned int  wantMs = frames_to_ms(c == 0 ? 0xFFFFFC00u : AMPAAC_UNKNOWN - 1, 44100);
 
-            printf("  ACCURATETIME over %u LC frames (%u B): exact %d, length %u, lead %u, end %u, declared %u\n",
-                   counts[c], size, aac->lengthExact, aac->lengthPcm, aac->leadPcm, aac->endPcm,
-                   file.state.waveformat->lengthpcm);
-            CHECK(!aac->lengthExact || (unsigned long long)aac->lengthPcm + aac->leadPcm == aac->endPcm,
-                  "ACCURATETIME over %u LC frames: exact length %u + lead %u, end %u (the end wrapped)",
-                  counts[c], aac->lengthPcm, aac->leadPcm, aac->endPcm);
+            CHECK(file.state.waveformat->lengthpcm == AMPAAC_UNKNOWN && !aac->lengthFinal && file.lengthTagMs == wantMs,
+                  "ACCURATETIME over %u LC frames: declared %u, final %d, length tag %u ms (want unknown, not final, %u ms)",
+                  counts[c], file.state.waveformat->lengthpcm, aac->lengthFinal, file.lengthTagMs, wantMs);
             close_file(&file);
         }
         free(big);

@@ -144,6 +144,7 @@ typedef struct ampaac_codec {
     unsigned int          concealRun;    /* consecutive concealed frames */
     int                   gaveUp;        /* a limit ended the stream, not its data: the length stays an estimate */
     int                   exact;         /* decodedPcm is exact (continuous decode from an exact anchor) */
+    int                   fromStart;     /* this decode began at the first frame: its total is the stream's */
 
     /* PCM carry: one decoded access unit handed out across read calls. */
     unsigned int          pcmFrames;

@@ -180,7 +180,7 @@ FMOD_RESULT ampaac_adts_open(ampaac_codec* aac) {
     }
     aac->container      = AMPAAC_ADTS;
     aac->dataStart      = rd->pos + (unsigned int)found;
-    aac->meanFrameBytes = frames ? (at - (unsigned int)found) / frames : 0;
+    aac->meanFrameBytes = (at - (unsigned int)found) / frames;
     aac->index          = (ampaac_index_entry*)FMOD_CODEC_ALLOC(rd->codec, INDEX_CAP * sizeof(ampaac_index_entry), 16);
     if (!aac->index) {
         return FMOD_ERR_MEMORY;
@@ -289,19 +289,12 @@ static void hop_toward(ampaac_codec* aac, unsigned int target, unsigned int budg
         ampaac_adts_header   hdr;
         unsigned int         framePcm;
 
-        if (avail < ADTS_MIN_HEADER) {
-            if (rd->atEnd && rd->fault == FMOD_OK && rd->pos == at.offset) {
-                /* Walked to the end: the header count stands until a decode's end replaces it. */
-                aac->lengthPcm   = at.pcm;
-                aac->lengthFinal = 1;
-            }
-            break;
-        }
         if (!ampaac_adts_parse(p, avail, &hdr)) {
-            /* Near the end, no frame following the last one walked means a trailing tag: that frame ends
-               the stream. Farther in, the walk stops without scanning: a seek must not search a megabyte. */
-            if (rd->size != AMPAAC_UNKNOWN && rd->size - rd->pos <= AMPAAC_TRAILER_MAX
-                && resync(aac, 1) == FMOD_ERR_FILE_EOF && aac->reader.fault == FMOD_OK) {
+            /* Only scan for a trailer near EOF. */
+            int ended = avail < ADTS_MIN_HEADER ? rd->atEnd && rd->pos == at.offset
+                : rd->size != AMPAAC_UNKNOWN && rd->size - rd->pos <= AMPAAC_TRAILER_MAX
+                  && resync(aac, 1) == FMOD_ERR_FILE_EOF;
+            if (ended && rd->fault == FMOD_OK && !aac->lengthExact) {
                 aac->lengthPcm   = at.pcm;
                 aac->lengthFinal = 1;
             }
@@ -355,7 +348,7 @@ void ampaac_adts_walk_open(ampaac_codec* aac, FMOD_MODE usermode) {
 /* Mean frame size over the exactly walked region once it holds enough frames, else the head window's. */
 static unsigned int mean_frame_bytes(const ampaac_codec* aac) {
     const ampaac_index_entry* last = last_anchor(aac);
-    unsigned int              frames = aac->pcmPerFrame ? last->pcm / aac->pcmPerFrame : 0;
+    unsigned int              frames = last->pcm / aac->pcmPerFrame;
 
     if (frames >= 64) {
         return (unsigned int)(((unsigned long long)(last->offset - aac->dataStart) + frames / 2) / frames);
@@ -374,7 +367,7 @@ void ampaac_adts_estimate_length(ampaac_codec* aac) {
     }
     mean = mean_frame_bytes(aac);
     last = last_anchor(aac);
-    if (size == AMPAAC_UNKNOWN || mean == 0 || aac->pcmPerFrame == 0 || size <= last->offset) {
+    if (size == AMPAAC_UNKNOWN || mean == 0 || size <= last->offset) {
         aac->lengthPcm = size == AMPAAC_UNKNOWN ? AMPAAC_UNKNOWN : last->pcm;
         return;
     }

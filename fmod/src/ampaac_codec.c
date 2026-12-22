@@ -173,6 +173,7 @@ static void advance(ampaac_codec* aac, unsigned int frames) {
     if (aac->decodedPcm > AMPAAC_UNKNOWN - 1 - frames) {
         aac->decodedPcm = AMPAAC_UNKNOWN - 1;
         aac->exact      = 0;
+        aac->fromStart  = 0;
         return;
     }
     aac->decodedPcm += frames;
@@ -258,10 +259,9 @@ static FMOD_RESULT feed_next_au(ampaac_codec* aac) {
     return res;
 }
 
-/* At the end of the stream the decoded total is the length: exact when decoding ran continuously from an
-   exact anchor, else an estimate that replaces only a running one. A stream a limit ended keeps its estimate. */
+/* Only a full decode can replace a walked or previously estimated end. */
 static void finish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
-    if (aac->lengthExact || (aac->lengthFinal && !aac->exact)) {
+    if (aac->lengthExact || (aac->lengthFinal && !aac->fromStart)) {
         return;
     }
     if (aac->gaveUp) {
@@ -269,7 +269,7 @@ static void finish_length(FMOD_CODEC_STATE* state, ampaac_codec* aac) {
         return;
     }
     aac->lengthPcm   = aac->decodedPcm > aac->leadPcm ? aac->decodedPcm - aac->leadPcm : 0;
-    aac->lengthExact = aac->exact;
+    aac->lengthExact = aac->fromStart;
     aac->lengthFinal = 1;
     publish_length(state, aac);
 }
@@ -469,7 +469,8 @@ static HANDLE_AACDECODER open_decoder(TRANSPORT_TYPE transport) {
    audio; the configuration is unchanged across a seek and the pre-roll rebuilds frame-to-frame state. */
 static void restart_decode(ampaac_codec* aac) {
     aacDecoder_SetParam(aac->decoder, AAC_TPDEC_CLEAR_BUFFER, 1);
-    aac->decodeFlags  = aac->exact && aac->decodedPcm == 0 ? AACDEC_CLRHIST : 0;
+    aac->fromStart    = aac->exact && aac->decodedPcm == 0;
+    aac->decodeFlags  = aac->fromStart ? AACDEC_CLRHIST : 0;
     aac->pcmFrames    = 0;
     aac->pcmNext      = 0;
     aac->exhausted    = 0;
@@ -740,7 +741,8 @@ static FMOD_RESULT F_CALL codec_setposition(FMOD_CODEC_STATE* state, int subsoun
     if (unit != FMOD_TIMEUNIT_PCM) {
         return FMOD_ERR_FORMAT;
     }
-    aac->gaveUp = 0;   /* a limit that ended the stream applied to the data it met, not to the target's */
+    aac->gaveUp    = 0;   /* a limit that ended the stream applied to the data it met, not to the target's */
+    aac->fromStart = 0;
     if (aac->lengthExact && position > aac->lengthPcm) {
         position = aac->lengthPcm;
     }
